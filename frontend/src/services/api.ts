@@ -1,4 +1,5 @@
 import type {BackingTrack, Meter, Presets, Score} from '../types/score'
+import {createLocalAudioOffline, exportJsonOffline, isOfflineOrigin, openScoreOffline} from './offline'
 import {localizePresets} from './presetLabels'
 
 export interface Diagnostic {
@@ -73,8 +74,8 @@ export const api={
   presets:()=>json<Presets>('/api/presets').then(localizePresets),
   demo:()=>json<Score>('/api/demo'),
   newScore:(options:unknown)=>json<Score>('/api/score/new',options),
-  open:(file:File,encoding?:string)=>upload<Score>('/api/score/open',file,encoding),
-  uploadAudio:(file:File)=>upload<BackingTrack>('/api/audio/upload',file),
+  open:(file:File,encoding?:string)=>isOfflineOrigin()?openScoreOffline(file):upload<Score>('/api/score/open',file,encoding),
+  uploadAudio:(file:File)=>isOfflineOrigin()?createLocalAudioOffline(file):upload<BackingTrack>('/api/audio/upload',file),
   refinger:(score:Score,trackIndex:number,tuning?:number[])=>json<Score>('/api/score/refinger',{score,trackIndex,tuning}),
   transpose:(score:Score,semitones:number,trackIndex?:number)=>json<Score>('/api/score/transpose',{score,semitones,trackIndex}),
   analyze:(file:File)=>upload<Analysis>('/api/pdf/analyze',file),
@@ -84,6 +85,8 @@ export const api={
   jianpuToScore:(text:string,options:object={},signal?:AbortSignal)=>json<Score>('/api/jianpu/to-score',{text,...options},signal),
   jianpuFromScore:(score:Score,trackIndex:number,targetKey:string,signal?:AbortSignal)=>
     json<{text:string}>('/api/jianpu/from-score',{score,trackIndex,targetKey},signal),
-  export:async(score:Score,format:string,options:object={})=>
-    (await request('/api/score/export',post({score,format,...options}))).blob()
+  export:async(score:Score,format:string,options:object={})=>{
+    if(isOfflineOrigin()&&format.toLowerCase().replace(/^\./,'')==='json')return exportJsonOffline(score)
+    return (await request('/api/score/export',post({score,format,...options}))).blob()
+  }
 }
