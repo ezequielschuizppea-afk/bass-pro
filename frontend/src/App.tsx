@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react'
-import {AudioLines,ChevronDown,CircleHelp,Download,FilePlus2,FileUp,Flag,FolderOpen,Headphones,Minus,Pause,Play,Plus,
-  Redo2,Repeat2,SkipBack,Timer,Undo2,PanelLeft,Save,ListMusic,TimerReset,Music2} from 'lucide-react'
+import {AudioLines,ChevronDown,CircleHelp,Download,FilePlus2,FileUp,Flag,FolderOpen,Headphones,Minus,Minimize2,Pause,Play,Plus,
+  Redo2,Repeat2,RotateCw,SkipBack,Timer,Undo2,PanelLeft,Save,ListMusic,TimerReset,Music2} from 'lucide-react'
 import type {Presets,Score,ViewMode} from './types/score'
 import {api} from './services/api'
 import {useEditor} from './useEditor'
@@ -152,10 +152,31 @@ function Studio({initial,presets}:{initial:Score;presets:Presets}){
   const ed=useEditor(initial)
   const {score,index,cursor,track,note,head,modal,tools}=ed
   const [zoom,setZoom]=useState(100)
+  const [landscape,setLandscape]=useState(false)
   const close=()=>ed.dialog()
+  async function toggleLandscape(){
+    const next=!landscape
+    setLandscape(next)
+    const bridge=(window as unknown as {BassProAndroid?:{setOrientation?:(m:string)=>void}}).BassProAndroid
+    if(bridge?.setOrientation){
+      bridge.setOrientation(next?'landscape':'portrait')
+      return
+    }
+    try{
+      if(next){
+        if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen().catch(()=>{})
+        const ori=screen.orientation as unknown as {lock?:(m:string)=>Promise<void>}
+        await ori?.lock?.('landscape').catch(()=>{})
+      }else{
+        const ori=screen.orientation as unknown as {unlock?:()=>void}
+        ori?.unlock?.()
+        if(document.fullscreenElement)await document.exitFullscreen().catch(()=>{})
+      }
+    }catch{}
+  }
   const instrument=track.isPercussion?'打击乐':track.tuning.length?
     track.tuning.map(m=>pitchName(m).replace(/-?\d+$/,'')).join(' · '):presets.gmInstruments[track.instrument]?.name
-  return <div className="app">
+  return <div className={'app'+(landscape?' mobile-landscape':'')}>
     <header className="topbar">
       <div className="brand"><AudioLines size={25} strokeWidth={2.5}/><b>Bass<span>Pro</span></b></div>
       <FileMenu ed={ed}/>
@@ -179,6 +200,10 @@ function Studio({initial,presets}:{initial:Score;presets:Presets}){
         <button className="icon" title="重做 (Ctrl+Y)" disabled={!ed.canRedo} onClick={()=>ed.restore(true)}><Redo2 size={16}/></button>
         <button className="icon" title="快捷键说明 (?)" onClick={()=>ed.dialog('help')}><CircleHelp size={16}/></button>
       </div>
+      <button className="icon landscape-toggle" title={landscape?'退出横屏':'横屏全屏播放'} aria-label={landscape?'退出横屏':'横屏播放'}
+        aria-pressed={landscape} onClick={()=>void toggleLandscape()}>
+        {landscape?<Minimize2 size={15}/>:<RotateCw size={15}/>}
+      </button>
     </header>
     <div className="workspace">
       {tools&&<NotationPalette beat={ed.current} note={note} canDelete={score.measures.length>1}

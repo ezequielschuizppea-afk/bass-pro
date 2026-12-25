@@ -181,10 +181,59 @@ main { flex-direction: column }
   .topbar { overflow-x: auto; scrollbar-width: none }
   .menu { position: fixed; left: 36px; top: 44px; right: auto }
 }
+.landscape-toggle { display: none }
+@media (max-width: 1000px), (pointer: coarse) {
+  .landscape-toggle { display: inline-flex; color: var(--accent) }
+}
+@media (max-width: 760px) {
+  .topbar .landscape-toggle {
+    position: sticky; right: 0; z-index: 3; margin-left: 2px;
+    background: var(--panel); border-color: #3f5c58;
+    box-shadow: 8px 0 0 var(--panel), -10px 0 12px var(--panel);
+  }
+  .topbar .landscape-toggle[aria-pressed=true] { background: var(--tint); border-color: #406960 }
+}
+.app.mobile-landscape .topbar {
+  height: 40px; padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
+}
+.app.mobile-landscape .strip {
+  height: 30px; padding-inline: max(6px, env(safe-area-inset-left)) max(6px, env(safe-area-inset-right));
+}
+.app.mobile-landscape .canvas-scroller {
+  padding: 6px max(8px, env(safe-area-inset-left)) 8px max(8px, env(safe-area-inset-right));
+}
+.app.mobile-landscape .sheet-header {
+  display: flex; align-items: baseline; justify-content: space-between;
+  padding: 0 0 6px; margin-bottom: 4px; gap: 12px;
+}
+.app.mobile-landscape .sheet-name { display: flex; align-items: baseline; gap: 8px; flex: 1; justify-content: center }
+.app.mobile-landscape .sheet-name input[aria-label] { font-size: 16px; width: auto; max-width: 60% }
+.app.mobile-landscape .sheet-name input[aria-label]:last-child { font-size: 11px }
+.app.mobile-landscape .part, .app.mobile-landscape .sheet-info { display: flex; gap: 6px; font-size: 11px; white-space: nowrap }
+.app.mobile-landscape .part span { padding-left: 0 }
+.app.mobile-landscape .score-sheet { padding: 8px 16px 14px }
+@media (max-height: 540px) and (orientation: landscape) {
+  .topbar { height: 40px; padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)) }
+  .strip { height: 30px; padding-inline: max(6px, env(safe-area-inset-left)) max(6px, env(safe-area-inset-right)) }
+  .canvas-scroller { padding: 6px max(8px, env(safe-area-inset-left)) 8px max(8px, env(safe-area-inset-right)) }
+  .sheet-header { display: flex; align-items: baseline; justify-content: space-between; padding: 0 0 6px; margin-bottom: 4px; gap: 10px }
+  .sheet-name { display: flex; align-items: baseline; gap: 8px; flex: 1; justify-content: center }
+  .sheet-name input[aria-label] { font-size: 16px; width: auto; max-width: 60% }
+  .sheet-name input[aria-label]:last-child { font-size: 11px }
+  .part, .sheet-info { display: flex; gap: 6px; font-size: 11px; white-space: nowrap }
+  .part span { padding-left: 0 }
+  .score-sheet { padding: 8px 14px 14px }
+}
 @media (max-width: 650px) {
+  .topbar { height: 46px; gap: 3px; padding-inline: max(6px, env(safe-area-inset-left)) max(6px, env(safe-area-inset-right)) }
+  .topbar button.icon { width: 30px; height: 30px }
+  .play { width: 34px; height: 34px }
   .part span, .part svg { display: none }
   .sheet-name input[aria-label] { font-size: 17px }
   .sheet-header { grid-template-columns: 1fr 3fr 1fr; padding-bottom: 7px }
   .part, .sheet-info { font-size: 10px }
-  .canvas-scroller { padding: 7px }
+  .canvas-scroller { padding: 6px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain }
+  .score-sheet { padding: 10px 8px 18px }
+  .strip { height: calc(38px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom) }
+  .track-name { font-size: 12px; padding-inline: 8px }
 }

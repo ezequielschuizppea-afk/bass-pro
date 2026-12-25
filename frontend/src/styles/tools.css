@@ -47,10 +47,10 @@ kbd { color: var(--muted); font: 11px "Segoe UI", sans-serif }
 .grip { height: 7px; width: 100%; cursor: ns-resize; position: absolute; inset: 0 0 auto; touch-action: none; border-top: 1px solid #44505d }
 .grip::after { content: ''; position: absolute; top: 2px; left: calc(50% - 22px); width: 44px; height: 3px; background: #475565; border-radius: 2px }
 .grip:hover::after, .resizing .grip::after { background: var(--accent) }
-.mix-header { height: 34px; border-bottom: 1px solid var(--line); padding: 4px 11px 0 16px; gap: 3px }
-.mix-header h3 { color: var(--accent); padding-right: 10px; margin-right: 6px; border-right: 1px solid #46505b }
-.mix-header span { font-size: 12px; color: #e2e8ec; margin-right: 5px }
-.mix-header button { padding: 4px; color: var(--muted) }
+.mix-header { height: 34px; border-bottom: 1px solid var(--line); padding: 4px 11px 0 16px; gap: 3px; white-space: nowrap; scrollbar-width: none }
+.mix-header h3 { color: var(--accent); padding-right: 10px; margin-right: 6px; border-right: 1px solid #46505b; white-space: nowrap; flex: none }
+.mix-header span { font-size: 12px; color: #e2e8ec; margin-right: 5px; white-space: nowrap; flex: none }
+.mix-header button { padding: 4px; color: var(--muted); flex: none }
 .tracks, .instrument { height: calc(100% - 34px); overflow: auto; min-height: 0 }
 .tracks { display: flex; align-items: stretch; background: #151a20 }
 .channel {
@@ -142,7 +142,15 @@ kbd { color: var(--muted); font: 11px "Segoe UI", sans-serif }
   .instrument { padding-inline: 8px }
 }
 @media (max-width: 760px) {
-  .palette { position: absolute; inset: 0 auto 0 0; z-index: 3; box-shadow: 8px 0 15px #0003 }
-  .mix-header { padding-inline: 5px; overflow-x: auto }
+  .palette { position: absolute; inset: 0 auto 0 0; z-index: 3; box-shadow: 8px 0 15px #0006 }
+  .mix-header { padding-inline: 8px; overflow-x: auto; gap: 3px }
+  .mix-header h3 { padding-right: 7px; margin-right: 2px }
+  .mix-header > span { max-width: 110px; overflow: hidden; text-overflow: ellipsis }
+  .mix-header .spacer { flex: 1 0 6px }
   .statusbar { display: none }
+  .mixer { max-height: 54dvh }
+  .tone-select.header-tone { max-width: 132px; flex: none }
+  .channel { flex: 1 0 185px; padding: 6px 12px }
+  .channel.backing-channel { flex: 1 0 235px }
+  .dialog { width: min(96vw, 680px); max-height: 92dvh }
 }

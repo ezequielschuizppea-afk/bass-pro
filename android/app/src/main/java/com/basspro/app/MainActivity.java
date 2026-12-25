@@ -8,7 +8,9 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -17,6 +19,8 @@ import android.provider.MediaStore;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -59,6 +63,7 @@ public class MainActivity extends Activity {
     private TextView switchBtn;
     private ValueCallback<Uri[]> fileCallback;
     private SharedPreferences prefs;
+    private boolean landscapeLocked = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -110,20 +115,27 @@ public class MainActivity extends Activity {
         root.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // Compact floating button to switch/reconnect server anytime while inside the editor
+        // Compact rounded pill button to switch/reconnect server anytime while inside the editor
         switchBtn = new TextView(this);
         switchBtn.setText("切换服务");
         switchBtn.setTextColor(Color.parseColor("#6ee3cb"));
         switchBtn.setTextSize(11f);
-        switchBtn.setBackgroundColor(Color.parseColor("#cc191e25"));
-        switchBtn.setPadding(18, 10, 18, 10);
+        GradientDrawable pill = new GradientDrawable();
+        pill.setColor(Color.parseColor("#d8191e25"));
+        pill.setCornerRadius(dp(16));
+        pill.setStroke(dp(1), Color.parseColor("#406960"));
+        switchBtn.setBackground(pill);
+        switchBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
         switchBtn.setVisibility(View.GONE);
-        switchBtn.setOnClickListener(v -> showConnectPage(""));
+        switchBtn.setOnClickListener(v -> {
+            applyOrientationMode("portrait");
+            showConnectPage("");
+        });
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-        lp.gravity = Gravity.TOP | Gravity.END;
-        lp.topMargin = 110;
-        lp.rightMargin = 12;
+        lp.gravity = Gravity.BOTTOM | Gravity.END;
+        lp.bottomMargin = dp(48);
+        lp.rightMargin = dp(10);
         root.addView(switchBtn, lp);
 
         setContentView(root);
@@ -144,6 +156,57 @@ public class MainActivity extends Activity {
         switchBtn.setText("连接服务");
         switchBtn.setVisibility(View.VISIBLE);
         webView.loadUrl(OFFLINE_URL);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void applyImmersive(boolean hide) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController ctrl = getWindow().getInsetsController();
+            if (ctrl != null) {
+                if (hide) {
+                    ctrl.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                    ctrl.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                } else {
+                    ctrl.show(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                }
+            }
+        } else {
+            View decor = getWindow().getDecorView();
+            if (hide) {
+                decor.setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN);
+            } else {
+                decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            }
+        }
+    }
+
+    private void applyOrientationMode(String mode) {
+        landscapeLocked = "landscape".equals(mode);
+        if (landscapeLocked) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            applyImmersive(true);
+            switchBtn.setVisibility(View.GONE);
+        } else {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            applyImmersive(false);
+            String cur = webView != null ? webView.getUrl() : null;
+            if (cur != null && cur.startsWith("http")) switchBtn.setVisibility(View.VISIBLE);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && landscapeLocked) applyImmersive(true);
     }
 
     private void showConnectPage(String errorMsg) {
@@ -265,7 +328,7 @@ public class MainActivity extends Activity {
                 if (r != null) return r;
             }
             if (path.startsWith("/api/")) {
-                String msg = "{\"error\":\"当前处于离线模式，此功能需要连接电脑端 Bass Pro 服务（点击右上角“连接服务”即可启用）。\"}";
+                String msg = "{\"error\":\"当前处于离线模式，此功能需要连接电脑端 Bass Pro 服务（点击右下角“连接服务”即可启用）。\"}";
                 return jsonResponse(503, "Service Unavailable", msg.getBytes(StandardCharsets.UTF_8));
             }
             String rel = path.startsWith("/") ? path.substring(1) : path;
@@ -279,7 +342,7 @@ public class MainActivity extends Activity {
             super.onPageFinished(view, url);
             if (url != null && url.startsWith("http")) {
                 switchBtn.setText(url.startsWith(OFFLINE_URL) ? "连接服务" : "切换服务");
-                switchBtn.setVisibility(View.VISIBLE);
+                switchBtn.setVisibility(landscapeLocked ? View.GONE : View.VISIBLE);
                 // Intercept blob: anchor downloads so exported .gp5/.mid/.musicxml/.json/.txt save cleanly
                 String js = "(function(){"
                         + "if(window.__bpBlobHook)return;window.__bpBlobHook=true;"
@@ -379,6 +442,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void skipToOffline() {
             runOnUiThread(() -> enterOfflineMode());
+        }
+
+        @JavascriptInterface
+        public void setOrientation(String mode) {
+            runOnUiThread(() -> applyOrientationMode(mode));
+        }
+
+        @JavascriptInterface
+        public boolean isNativeApp() {
+            return true;
         }
 
         @JavascriptInterface
