@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+  <title>连接 Bass Pro</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100dvh; padding: 28px 20px;
+      display: flex; align-items: center; justify-content: center;
+      background: #101419; color: #e8eef3;
+      font: 15px/1.5 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    .card {
+      width: 100%; max-width: 420px; padding: 28px 24px;
+      background: #191e25; border: 1px solid #333c48; border-radius: 16px;
+      box-shadow: 0 18px 48px #0008;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+    .logo {
+      width: 40px; height: 40px; border-radius: 10px;
+      background: #101419; border: 1.5px solid #406960;
+      display: flex; align-items: center; justify-content: center; gap: 3px;
+    }
+    .logo i { display: block; width: 3.5px; border-radius: 2px; background: #6ee3cb; }
+    .logo i:nth-child(1) { height: 10px; }
+    .logo i:nth-child(2) { height: 18px; }
+    .logo i:nth-child(3) { height: 24px; }
+    .logo i:nth-child(4) { height: 15px; }
+    .logo i:nth-child(5) { height: 9px; }
+    h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.4px; }
+    h1 span { color: #6ee3cb; margin-left: 3px; }
+    .sub { margin: 0 0 18px; color: #a1adbb; font-size: 13px; }
+    label { display: block; font-size: 12px; color: #a1adbb; margin-bottom: 6px; }
+    input {
+      width: 100%; padding: 12px 14px; border-radius: 10px;
+      border: 1px solid #3c4755; background: #101419; color: #e8eef3;
+      font-size: 15px; outline: none;
+    }
+    input:focus { border-color: #6ee3cb; }
+    button {
+      width: 100%; margin-top: 14px; padding: 12px; border: 0; border-radius: 10px;
+      background: #6ee3cb; color: #102422; font-size: 15px; font-weight: 700;
+      cursor: pointer;
+    }
+    button:disabled { opacity: .6; }
+    .err {
+      display: none; margin-top: 12px; padding: 10px 12px; border-radius: 8px;
+      background: #3a231c; border: 1px solid #8a4b2a; color: #ffca81; font-size: 13px;
+    }
+    .tips {
+      margin-top: 20px; padding-top: 16px; border-top: 1px solid #2b333f;
+      font-size: 12px; color: #96a4b4; line-height: 1.7;
+    }
+    code {
+      background: #101419; color: #6ee3cb; padding: 1px 6px; border-radius: 4px;
+      font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">
+      <div class="logo"><i></i><i></i><i></i><i></i><i></i></div>
+      <h1>Bass<span>Pro</span></h1>
+    </div>
+    <p class="sub">手机伴侣客户端 · 完整支持 PDF 转 GP5、简谱互转与内嵌原曲音频轨</p>
+    <label for="url">电脑端或云端服务地址</label>
+    <input id="url" type="url" inputmode="url" placeholder="例如 http://192.168.1.100:5180" />
+    <button id="go">连接并进入 Bass Pro</button>
+    <div class="err" id="err"></div>
+    <div class="tips">
+      <strong>使用步骤：</strong><br />
+      1. 电脑与手机连接同一 Wi-Fi；<br />
+      2. 电脑端双击 <code>启动手机联机.bat</code> 或运行 <code>BassPro.exe --lan</code>；<br />
+      3. 将控制台显示的 <code>Phone / LAN access</code> 地址填入上方并点击连接。
+    </div>
+  </div>
+  <script>
+    var input = document.getElementById('url');
+    var btn = document.getElementById('go');
+    var err = document.getElementById('err');
+    if (window.BassProAndroid && window.BassProAndroid.getSavedUrl) {
+      var saved = window.BassProAndroid.getSavedUrl();
+      if (saved) input.value = saved;
+    }
+    window.onConnectError = function(msg) {
+      btn.disabled = false;
+      btn.textContent = '连接并进入 Bass Pro';
+      err.textContent = msg;
+      err.style.display = 'block';
+    };
+    function submit() {
+      err.style.display = 'none';
+      var val = (input.value || '').trim();
+      if (!val) { window.onConnectError('请输入服务器地址，例如 http://192.168.1.100:5180'); return; }
+      btn.disabled = true;
+      btn.textContent = '正在连接…';
+      if (window.BassProAndroid && window.BassProAndroid.connect) {
+        window.BassProAndroid.connect(val);
+      } else {
+        location.href = val;
+      }
+    }
+    btn.addEventListener('click', submit);
+    input.addEventListener('keydown', function(e) { if (e.key === 'Enter') submit(); });
+  </script>
+</body>
+</html>
