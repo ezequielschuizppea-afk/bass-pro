@@ -17,7 +17,7 @@
 - **Windows 电脑端（`BassPro.exe`）**：单文件免安装，双击即可自动打开浏览器进入编辑工作台（无需安装 Python 或 Node.js）。
   - 首次运行若弹出 Windows SmartScreen 提示，点 **“更多信息 → 仍要运行”** 即可（也可对照 Release 页面提供的 `SHA-256` 校验值）。
   - 局域网给手机连：在命令行运行 `BassPro.exe --lan`，控制台会显示手机访问地址 `http://<局域网IP>:5180`。
-- **Android 手机端（`BassPro.apk`）**：伴侣客户端（API 24+），连接同一 Wi-Fi 下运行的 `BassPro.exe --lan`（或自建服务器）即可完整使用 PDF 转 GP5、简谱互转与内嵌原曲音频轨等全部功能。
+- **Android 手机端（`BassPro.apk`）**：v1.0.1 起**支持免联机离线体验**（点击“跳过，直接进入离线版”即可浏览/编辑/试听演示谱、6 种视图切换、指板/键盘/鼓垫与混音台）；连接同一 Wi-Fi 下运行的 `BassPro.exe --lan`（或自建服务器）即可解锁 PDF 转 GP5、`.gp/.gp5` 读写与内嵌原曲音频轨等全部功能。
 
 ### 核心功能
 
@@ -97,7 +97,7 @@ node tests\playback_benchmark.mjs
 Grab the latest prebuilt binaries from [**GitHub Releases**](https://github.com/ezequielschuizppea-afk/bass-pro/releases/latest):
 
 - **Windows (`BassPro.exe`)**: Standalone single-file executable (no Python or Node.js required). Run `BassPro.exe --lan` to expose the server on your local Wi-Fi for phone access.
-- **Android (`BassPro.apk`)**: Companion client (API 24+) that connects to `BassPro.exe --lan` (or a self-hosted instance) on the same network with full PDF-to-GP5, Jianpu conversion, and embedded audio track support.
+- **Android (`BassPro.apk`)**: Starting in v1.0.1, supports **offline demo mode** (tap “跳过，直接进入离线版” to browse, edit, and play back the demo score, switch all 6 views, and use the fretboard/keyboard/drum pads & mixer without a PC); connect to `BassPro.exe --lan` (or a self-hosted instance) for full PDF-to-GP5, `.gp/.gp5` I/O, and embedded audio track support.
 
 ### Key Features
 

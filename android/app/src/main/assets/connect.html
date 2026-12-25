@@ -40,17 +40,33 @@
     }
     input:focus { border-color: #6ee3cb; }
     button {
-      width: 100%; margin-top: 14px; padding: 12px; border: 0; border-radius: 10px;
-      background: #6ee3cb; color: #102422; font-size: 15px; font-weight: 700;
-      cursor: pointer;
+      width: 100%; margin-top: 12px; padding: 12px; border-radius: 10px;
+      font-size: 15px; font-weight: 700; cursor: pointer;
     }
-    button:disabled { opacity: .6; }
+    button.primary {
+      border: 0; background: #6ee3cb; color: #102422;
+    }
+    button.primary:disabled { opacity: .6; }
+    button.skip {
+      border: 1px solid #3e4b59; background: #222932; color: #d5e1ec; font-weight: 600;
+    }
+    button.skip:active { background: #2c3540; }
+    .divider {
+      display: flex; align-items: center; gap: 10px; margin: 14px 0 2px;
+      color: #7d8b9a; font-size: 12px;
+    }
+    .divider::before, .divider::after {
+      content: ""; flex: 1; height: 1px; background: #2b333f;
+    }
+    .offline-note {
+      margin: 8px 0 0; color: #8c9aab; font-size: 12px; text-align: center; line-height: 1.5;
+    }
     .err {
       display: none; margin-top: 12px; padding: 10px 12px; border-radius: 8px;
       background: #3a231c; border: 1px solid #8a4b2a; color: #ffca81; font-size: 13px;
     }
     .tips {
-      margin-top: 20px; padding-top: 16px; border-top: 1px solid #2b333f;
+      margin-top: 18px; padding-top: 14px; border-top: 1px solid #2b333f;
       font-size: 12px; color: #96a4b4; line-height: 1.7;
     }
     code {
@@ -65,13 +81,16 @@
       <div class="logo"><i></i><i></i><i></i><i></i><i></i></div>
       <h1>Bass<span>Pro</span></h1>
     </div>
-    <p class="sub">手机伴侣客户端 · 完整支持 PDF 转 GP5、简谱互转与内嵌原曲音频轨</p>
-    <label for="url">电脑端或云端服务地址</label>
+    <p class="sub">手机伴侣客户端 · 可连接电脑端启用全部功能，也可跳过直接离线体验</p>
+    <label for="url">电脑端或云端服务地址（可选）</label>
     <input id="url" type="url" inputmode="url" placeholder="例如 http://192.168.1.100:5180" />
-    <button id="go">连接并进入 Bass Pro</button>
+    <button id="go" class="primary">连接并进入 Bass Pro</button>
     <div class="err" id="err"></div>
+    <div class="divider">或者</div>
+    <button id="skip" class="skip">跳过，直接进入离线版</button>
+    <p class="offline-note">离线版可直接浏览/编辑/试听演示谱、使用指板/键盘/鼓垫与混音台；PDF 转谱与 .gp/.gp5 解析需连接电脑端。</p>
     <div class="tips">
-      <strong>使用步骤：</strong><br />
+      <strong>联机步骤：</strong><br />
       1. 电脑与手机连接同一 Wi-Fi；<br />
       2. 电脑端双击 <code>启动手机联机.bat</code> 或运行 <code>BassPro.exe --lan</code>；<br />
       3. 将控制台显示的 <code>Phone / LAN access</code> 地址填入上方并点击连接。
@@ -80,6 +99,7 @@
   <script>
     var input = document.getElementById('url');
     var btn = document.getElementById('go');
+    var skipBtn = document.getElementById('skip');
     var err = document.getElementById('err');
     if (window.BassProAndroid && window.BassProAndroid.getSavedUrl) {
       var saved = window.BassProAndroid.getSavedUrl();
@@ -94,7 +114,7 @@
     function submit() {
       err.style.display = 'none';
       var val = (input.value || '').trim();
-      if (!val) { window.onConnectError('请输入服务器地址，例如 http://192.168.1.100:5180'); return; }
+      if (!val) { window.onConnectError('请输入服务器地址，或点击下方“跳过，直接进入离线版”'); return; }
       btn.disabled = true;
       btn.textContent = '正在连接…';
       if (window.BassProAndroid && window.BassProAndroid.connect) {
@@ -103,7 +123,14 @@
         location.href = val;
       }
     }
+    function skip() {
+      err.style.display = 'none';
+      if (window.BassProAndroid && window.BassProAndroid.skipToOffline) {
+        window.BassProAndroid.skipToOffline();
+      }
+    }
     btn.addEventListener('click', submit);
+    skipBtn.addEventListener('click', skip);
     input.addEventListener('keydown', function(e) { if (e.key === 'Enter') submit(); });
   </script>
 </body>

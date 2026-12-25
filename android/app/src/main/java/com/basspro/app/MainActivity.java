@@ -26,6 +26,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -33,16 +34,25 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 
 public class MainActivity extends Activity {
     private static final String PREFS = "bass_pro_prefs";
     private static final String KEY_SERVER = "server_url";
+    private static final String KEY_OFFLINE = "offline_mode";
     private static final String CONNECT_URL = "file:///android_asset/connect.html";
+    private static final String OFFLINE_HOST = "basspro.local";
+    private static final String OFFLINE_URL = "https://" + OFFLINE_HOST + "/";
     private static final int FILE_CHOOSER_CODE = 1001;
 
     private WebView webView;
@@ -119,11 +129,21 @@ public class MainActivity extends Activity {
         setContentView(root);
 
         String saved = prefs.getString(KEY_SERVER, "");
-        if (!saved.isEmpty()) {
+        boolean offline = prefs.getBoolean(KEY_OFFLINE, false);
+        if (!saved.isEmpty() && !offline) {
             connectWithHealthCheck(saved);
+        } else if (offline) {
+            enterOfflineMode();
         } else {
             showConnectPage("");
         }
+    }
+
+    private void enterOfflineMode() {
+        prefs.edit().putBoolean(KEY_OFFLINE, true).apply();
+        switchBtn.setText("连接服务");
+        switchBtn.setVisibility(View.VISIBLE);
+        webView.loadUrl(OFFLINE_URL);
     }
 
     private void showConnectPage(String errorMsg) {
@@ -160,8 +180,9 @@ public class MainActivity extends Activity {
                 conn.setReadTimeout(3500);
                 int code = conn.getResponseCode();
                 if (code == 200) {
-                    prefs.edit().putString(KEY_SERVER, base).apply();
+                    prefs.edit().putString(KEY_SERVER, base).putBoolean(KEY_OFFLINE, false).apply();
                     runOnUiThread(() -> {
+                        switchBtn.setText("切换服务");
                         switchBtn.setVisibility(View.VISIBLE);
                         webView.loadUrl(base);
                     });
@@ -189,11 +210,75 @@ public class MainActivity extends Activity {
         return "'" + s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ") + "'";
     }
 
+    private WebResourceResponse jsonResponse(int status, String reason, byte[] body) {
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Cache-Control", "no-store");
+        return new WebResourceResponse("application/json", "UTF-8", status, reason, headers,
+                new ByteArrayInputStream(body));
+    }
+
+    private WebResourceResponse assetResponse(String assetPath, String mime) {
+        try {
+            InputStream in = getAssets().open(assetPath);
+            String enc = (mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json"))
+                    ? "UTF-8" : null;
+            return new WebResourceResponse(mime, enc, 200, "OK", new HashMap<>(), in);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private String offlineMime(String path) {
+        String low = path.toLowerCase();
+        if (low.endsWith(".html")) return "text/html";
+        if (low.endsWith(".js") || low.endsWith(".mjs")) return "application/javascript";
+        if (low.endsWith(".css")) return "text/css";
+        if (low.endsWith(".json")) return "application/json";
+        if (low.endsWith(".svg")) return "image/svg+xml";
+        if (low.endsWith(".png")) return "image/png";
+        if (low.endsWith(".jpg") || low.endsWith(".jpeg")) return "image/jpeg";
+        if (low.endsWith(".woff2")) return "font/woff2";
+        return "application/octet-stream";
+    }
+
     private class BassWebViewClient extends WebViewClient {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            if (uri == null || !OFFLINE_HOST.equals(uri.getHost())) {
+                return super.shouldInterceptRequest(view, request);
+            }
+            String path = uri.getPath();
+            if (path == null || path.isEmpty() || "/".equals(path)) {
+                path = "/index.html";
+            }
+            if ("/api/health".equals(path)) {
+                return jsonResponse(200, "OK",
+                        "{\"status\":\"ok\",\"service\":\"Bass Pro\",\"offline\":true}".getBytes(StandardCharsets.UTF_8));
+            }
+            if ("/api/presets".equals(path)) {
+                WebResourceResponse r = assetResponse("web/api/presets.json", "application/json");
+                if (r != null) return r;
+            }
+            if ("/api/demo".equals(path)) {
+                WebResourceResponse r = assetResponse("web/api/demo.json", "application/json");
+                if (r != null) return r;
+            }
+            if (path.startsWith("/api/")) {
+                String msg = "{\"error\":\"当前处于离线模式，此功能需要连接电脑端 Bass Pro 服务（点击右上角“连接服务”即可启用）。\"}";
+                return jsonResponse(503, "Service Unavailable", msg.getBytes(StandardCharsets.UTF_8));
+            }
+            String rel = path.startsWith("/") ? path.substring(1) : path;
+            WebResourceResponse file = assetResponse("web/" + rel, offlineMime(rel));
+            if (file != null) return file;
+            return assetResponse("web/index.html", "text/html");
+        }
+
         @Override
         public void onPageFinished(WebView view, String url) {
             super.onPageFinished(view, url);
             if (url != null && url.startsWith("http")) {
+                switchBtn.setText(url.startsWith(OFFLINE_URL) ? "连接服务" : "切换服务");
                 switchBtn.setVisibility(View.VISIBLE);
                 // Intercept blob: anchor downloads so exported .gp5/.mid/.musicxml/.json/.txt save cleanly
                 String js = "(function(){"
@@ -289,6 +374,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void connect(String url) {
             runOnUiThread(() -> connectWithHealthCheck(url));
+        }
+
+        @JavascriptInterface
+        public void skipToOffline() {
+            runOnUiThread(() -> enterOfflineMode());
         }
 
         @JavascriptInterface
