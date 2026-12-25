@@ -92,6 +92,7 @@ class AudioStore:
         size = 0
         tmp_id = uuid.uuid4().hex
         tmp_path = self.root / f'.{tmp_id}.part'
+        self.root.mkdir(parents=True, exist_ok=True)
         try:
             with open(tmp_path, 'wb') as out:
                 while True:

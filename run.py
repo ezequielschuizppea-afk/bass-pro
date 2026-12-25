@@ -1,5 +1,6 @@
-"""Serve the built Bass Pro editor on loopback, optionally opening the browser."""
+"""Serve the built Bass Pro editor in a native desktop window (pywebview), browser, or headless."""
 import argparse
+import ctypes
 import json
 import multiprocessing
 import socket
@@ -44,46 +45,113 @@ def _lan_ip():
         return None
 
 
+def _open_window(url, icon_path=None):
+    import webview
+    webview.settings['ALLOW_DOWNLOADS'] = True
+    webview.settings['OPEN_DEVTOOLS_IN_DEBUG'] = False
+    win = webview.create_window(
+        'Bass Pro — 多轨制谱与贝斯编辑器',
+        url,
+        width=1440,
+        height=900,
+        min_size=(960, 620),
+        background_color='#101419',
+        text_select=True,
+    )
+    kwargs = {'gui': 'edgechromium'} if sys.platform == 'win32' else {}
+    if icon_path and sys.platform == 'win32':
+        kwargs['icon'] = str(icon_path)
+    webview.start(**kwargs)
+    return win
+
+
+def _notify_lan(lan_url):
+    if sys.stdout is not None:
+        print(f'Phone / LAN access: {lan_url}', flush=True)
+    elif sys.platform == 'win32':
+        def show():
+            ctypes.windll.user32.MessageBoxW(
+                0,
+                f'手机与电脑连同一 Wi-Fi 后，在手机 App 输入：\n\n{lan_url}',
+                'Bass Pro 手机联机地址',
+                0x40,
+            )
+        threading.Thread(target=show, daemon=True).start()
+
+
 def main():
     multiprocessing.freeze_support()
     frozen = bool(getattr(sys, 'frozen', False))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--open', action='store_true', default=frozen,
-                        help='Open the editor in the default browser')
+                        help='Open the editor automatically')
     parser.add_argument('--no-open', action='store_true',
-                        help='Do not open the browser automatically')
+                        help='Do not open a window or browser')
+    parser.add_argument('--browser', action='store_true',
+                        help='Open in the default system browser instead of a native window')
     parser.add_argument('--lan', action='store_true',
                         help='Listen on all interfaces so phones on the same Wi-Fi can connect')
     parser.add_argument('--port', type=int, default=PORT, help='Port to bind (default 5180)')
     args = parser.parse_args()
     should_open = args.open and not args.no_open
+    use_window = frozen and should_open and not args.browser
 
     if not (DIST / 'index.html').is_file():
         parser.error('Frontend build not found (frontend/dist/index.html).')
 
     preferred_url = f'http://127.0.0.1:{args.port}'
     if running(preferred_url):
-        print(f'Bass Pro is already running at {preferred_url}', flush=True)
-        if should_open:
+        if sys.stdout is not None:
+            print(f'Bass Pro is already running at {preferred_url}', flush=True)
+        if args.lan:
+            ip = _lan_ip()
+            if ip:
+                _notify_lan(f'http://{ip}:{args.port}')
+        if use_window:
+            try:
+                _open_window(preferred_url)
+                return
+            except Exception:
+                webbrowser.open(preferred_url)
+        elif should_open:
             webbrowser.open(preferred_url)
         return
 
     bind_host = '0.0.0.0' if args.lan else HOST
     port = _pick_port(bind_host, args.port)
     url = f'http://127.0.0.1:{port}'
-    # Bind the socket first to avoid the old batch file's connection-refused race.
-    with make_server(bind_host, port, app, threaded=True) as server:
+    server = make_server(bind_host, port, app, threaded=True)
+    if sys.stdout is not None:
         print(f'Bass Pro is ready at {url} (Ctrl+C to stop)', flush=True)
-        if args.lan:
-            ip = _lan_ip()
-            if ip:
-                print(f'Phone / LAN access: http://{ip}:{port}', flush=True)
+    if args.lan:
+        ip = _lan_ip()
+        if ip:
+            _notify_lan(f'http://{ip}:{port}')
+
+    if use_window:
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+        try:
+            _open_window(url)
+        except Exception:
+            # Graceful fallback if WebView2 runtime is missing on a target PC
+            webbrowser.open(url)
+            try:
+                t.join()
+            except KeyboardInterrupt:
+                pass
+        finally:
+            server.shutdown()
+            server.server_close()
+    else:
         if should_open:
             threading.Timer(0.35, lambda: webbrowser.open(url)).start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            server.server_close()
 
 
 if __name__ == '__main__':

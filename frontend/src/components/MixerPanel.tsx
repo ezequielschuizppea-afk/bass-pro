@@ -1,6 +1,6 @@
 import {Copy, Guitar, Headphones, Piano, Plus, Settings2, Trash2, SlidersVertical, Upload, X, Drum} from 'lucide-react'
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
-import type {Note,Track} from '../types/score'
+import type {Note,Presets,Track} from '../types/score'
 import type {useEditor} from '../useEditor'
 import {clamp,measureDuration,pitchName} from '../utils/music'
 
@@ -143,7 +143,26 @@ function BackingChannel({ed}:{ed:Editor}){
   </div>
 }
 
-function Channels({ed}:{ed:Editor}){
+const TONE_GROUPS:[string,[number,string][]][]=[
+  ['常用贝斯',[[33,'指弹贝斯'],[34,'拨片贝斯'],[32,'原声贝斯'],[35,'无品贝斯'],[36,'Slap 贝斯 1'],[37,'Slap 贝斯 2'],[38,'合成贝斯']]],
+  ['常用吉他',[[27,'清音电吉他'],[26,'爵士电吉他'],[29,'过载电吉他'],[30,'失真电吉他'],[28,'闷音电吉他'],[25,'钢弦木吉他'],[24,'尼龙木吉他']]],
+  ['键盘 / 弦乐 / 合成',[[0,'原声大钢琴'],[4,'电钢琴'],[11,'颤音琴'],[18,'摇滚风琴'],[48,'弦乐合奏'],[42,'大提琴'],[52,'人声合唱'],[61,'铜管组'],[71,'单簧管'],[81,'锯齿主音'],[89,'温暖铺底']]],
+]
+
+function ToneSelect({track,presets,onChange,className}:{track:Track;presets:Presets;onChange:(program:number)=>void;className?:string}){
+  if(track.isPercussion)return null
+  return <select className={className||'tone-select'} aria-label={track.name+' 音色'} title="实时切换音色（播放中即时生效）"
+    value={track.instrument} onChange={e=>onChange(+e.target.value)}>
+    {TONE_GROUPS.map(([group,items])=><optgroup key={group} label={group}>
+      {items.map(([prog,label])=><option key={group+prog} value={prog}>{label}</option>)}
+    </optgroup>)}
+    <optgroup label="全部 GM 音色 (1–128)">
+      {presets.gmInstruments.map(p=><option key={'gm-'+p.program} value={p.program}>{p.program+1} · {p.name}</option>)}
+    </optgroup>
+  </select>
+}
+
+function Channels({ed,presets}:{ed:Editor;presets:Presets}){
   const active=useRef<HTMLDivElement>(null)
   useEffect(()=>{active.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[ed.index])
   return <div className="tracks">{ed.score.tracks.map((t,i)=>
@@ -153,6 +172,7 @@ function Channels({ed}:{ed:Editor}){
       </button>
       <div className="channel-meta"><span>通道 {t.channel+1} · {t.isPercussion?'鼓组':t.tuning.length?t.tuning.length+' 弦':'GM '+(t.instrument+1)}</span>
         <MixButtons track={t} index={i} update={ed.updateTrack}/></div>
+      {!t.isPercussion&&<ToneSelect track={t} presets={presets} onChange={instrument=>ed.updateTrack(i,{instrument})}/>}
       <label>音量<input type="range" aria-label={t.name+' 音量'} title={'音量 '+t.volume} min="0" max="127" value={t.volume}
         onChange={e=>ed.updateTrack(i,{volume:+e.target.value})}/><output>{t.volume}</output></label>
       <label>声像<input type="range" aria-label={t.name+' 声像'} title={'声像 '+(t.pan-64)} min="0" max="127" value={t.pan}
@@ -185,7 +205,7 @@ function shortName(name:string){
   return name.endsWith(' 副本') ? short+' 副本' : short
 }
 
-export default function MixerPanel({ed}:{ed:Editor}){
+export default function MixerPanel({ed,presets}:{ed:Editor;presets:Presets}){
   const {score,index,track}=ed
   const [panel,setPanel]=useState<Panel|null>(null)
   const [height,setHeight]=useState(176)
@@ -217,10 +237,11 @@ export default function MixerPanel({ed}:{ed:Editor}){
           <button title="复制音轨" onClick={()=>ed.action('duplicate')}><Copy size={13}/></button>
           <button title="删除音轨" disabled={score.tracks.length<2} onClick={()=>ed.action('deleteTrack')}><Trash2 size={13}/></button>
           <button title={score.backingTrack?'替换音频轨':'导入音频轨（MP3/WAV/FLAC/OGG/M4A）'} onClick={()=>ed.audioFile.current?.click()}><Headphones size={13}/><span>{score.backingTrack?'换音频':'+音频'}</span></button>
+          {!track.isPercussion&&<ToneSelect className="tone-select header-tone" track={track} presets={presets} onChange={instrument=>ed.updateTrack(index,{instrument})}/>}
           <div className="spacer"/>
           <button title="关闭面板" onClick={()=>setPanel(null)}><X size={15}/></button>
         </div>
-        {shown==='Mixer'?<Channels ed={ed}/>:<Instrument ed={ed} keys={shown==='Keyboard'}/>}
+        {shown==='Mixer'?<Channels ed={ed} presets={presets}/>:<Instrument ed={ed} keys={shown==='Keyboard'}/>}
       </>}
     </section>
     <footer className="strip">

@@ -1,22 +1,32 @@
 # -*- mode: python ; coding: utf-8 -*-
 import os
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 ROOT = Path(SPECPATH).resolve().parent
 
 datas = [
     (str(ROOT / 'frontend' / 'dist'), 'frontend/dist'),
 ]
-# Include music21 metadata/corpus-free essential files if needed (skip huge corpus!)
-try:
-    for src, dst in collect_data_files('guitarpro'):
-        datas.append((src, dst))
-except Exception:
-    pass
+binaries = []
+for pkg in ('guitarpro', 'webview', 'pythonnet', 'clr_loader'):
+    try:
+        datas.extend(collect_data_files(pkg))
+    except Exception:
+        pass
+    try:
+        binaries.extend(collect_dynamic_libs(pkg))
+    except Exception:
+        pass
 
 hiddenimports = [
     'flask_cors',
+    'webview',
+    'webview.platforms.edgechromium',
+    'webview.platforms.winforms',
+    'clr',
+    'pythonnet',
+    'clr_loader',
     'guitarpro',
     'guitarpro.gp3',
     'guitarpro.gp4',
@@ -74,7 +84,7 @@ excludes = [
 a = Analysis(
     [str(ROOT / 'run.py')],
     pathex=[str(ROOT)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
@@ -97,7 +107,7 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    console=True,
+    console=False,
     disable_windowed_traceback=False,
     icon=str(ROOT / 'packaging' / 'basspro.ico'),
 )

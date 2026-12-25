@@ -28,6 +28,7 @@ android/local.properties
 
 # Local QA outputs & screenshots that may contain copyrighted sample scores
 verification/
+video_release/
 preview.png
 
 # Never commit copyrighted sheet music, PDFs, or audio files

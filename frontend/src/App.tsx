@@ -206,7 +206,7 @@ function Studio({initial,presets}:{initial:Score;presets:Presets}){
         </div>
       </main>
     </div>
-    <MixerPanel ed={ed}/>
+    <MixerPanel ed={ed} presets={presets}/>
     {modal==='pdf'&&<PdfImportModal presets={presets} onClose={close} onOpen={ed.apply}/>}
     {modal==='jianpu'&&<JianpuModal score={score} trackIndex={index} presets={presets} onClose={close} onOpen={ed.apply}/>}
     {modal&&modal!=='pdf'&&modal!=='jianpu'&&<SettingsDialog score={score} trackIndex={index} selection={cursor} presets={presets}

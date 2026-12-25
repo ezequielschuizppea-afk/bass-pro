@@ -66,6 +66,9 @@ kbd { color: var(--muted); font: 11px "Segoe UI", sans-serif }
 .channel input { height: 4px; width: 100%; margin: 0; cursor: pointer }
 .channel label:last-child input { accent-color: #afbdcf }
 .channel output { text-align: right; color: #e1e6ec }
+.tone-select { width: 100%; height: 22px; padding: 1px 6px; font-size: 11px; border-radius: 4px; background: var(--base); border: 1px solid #35414f; color: #d8e5ee; margin: 1px 0 }
+.tone-select:hover { border-color: var(--accent) }
+.tone-select.header-tone { width: auto; max-width: 170px; margin-left: 6px; height: 24px }
 .channel.backing-channel { flex: 1 0 225px; max-width: 340px; border-left: 2px solid #3f6a64; background: #192429 }
 .channel.backing-channel.missing { border-left-color: #a86b2d; background: #261f18 }
 .channel.backing-channel .channel-name { display: flex; align-items: center; gap: 6px; color: var(--accent) }
