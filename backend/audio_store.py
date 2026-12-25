@@ -172,4 +172,7 @@ class AudioStore:
             self._items.clear()
             self._by_hash.clear()
         if self.root.is_dir():
-            shutil.rmtree(self.root, ignore_errors=True)
+            try:
+                self.root.rmdir()
+            except OSError:
+                pass
