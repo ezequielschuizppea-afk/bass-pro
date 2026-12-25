@@ -242,11 +242,19 @@ export function timeline(score:Score,options:PlayOptions={}){
           const joined=prev && Math.abs(prev.at+prev.duration-at)<0.0001
           if(joined && tied(note) && prev.note.midi===note.midi){
             prev.duration+=duration
+            // GP can mark the outgoing technique on the last tied fragment.
+            // Don't mutate the reusable note in the score or copy tie flags.
+            const link=note.effect
+            if(link?.hammer || link?.slide){
+              prev.note={...prev.note,effect:{...prev.note.effect,
+                ...(link.hammer?{hammer:true}:{}),...(link.slide?{slide:link.slide}:{})}}
+            }
             continue
           }
           if(joined) prev.next=note.midi
           const strike:Strike={kind:'strike',at,duration,index,note,beat,
-            legato:joined && !!(prev.note.effect?.hammer || prev.note.effect?.slide==='legato')}
+            legato:joined && !!(prev.note.effect?.hammer || prev.note.effect?.slide==='legato' ||
+              note.effect?.hopoDestination)}
           tails[index].set(lane,strike)
           events.push(strike)
         }

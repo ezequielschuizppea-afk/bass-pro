@@ -132,16 +132,48 @@ test('a piano chord can reattack a pitch while a later chord entry ties the same
   assert.deepEqual(chord,[note,held])
 })
 
+test('a delayed pump never collapses missed subdivisions into a new attack',()=>{
+  const events=[.18,.19,.20,.21].map(at=>({kind:'click',at,accent:false}))
+  const hits=[]
+  const clock=new LookaheadScheduler({events,intro:0,seconds:1},{},0,(_,at)=>hits.push(at))
+  clock.pump(0)
+  clock.pump(.2)
+  clock.pump(.2)
+  assert.deepEqual(hits,[.2,.21])
+})
+
+test('a tie can carry the outgoing hammer or legato slide without another pick',()=>{
+  for(const effect of [{hammer:true},{slide:'legato'}]){
+    const score=fixture()
+    score.tracks[0].tuning=[59]
+    score.tracks[0].measures[0].beats=[
+      beat(4,[note]),beat(4,[{...note,type:'tie',effect}]),
+      beat(4,[{...note,midi:62}]),beat(4,[note]),
+    ]
+    const audio=timeline(score).events.filter(e=>e.kind!=='cursor')
+    assert.equal(audio.length,3)
+    close(audio[0].duration,1)
+    assert.equal(audio[0].next,62)
+    assert.equal(audio[1].legato,true)
+    assert.ok(!audio[2].legato)
+  }
+})
+
 // Silent Web Audio doubles record resource ownership and timing only.
 function fakeContext(){
   const nodes=[]
-  const param=()=>({setTargetAtTime(){},setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}})
+  const param=()=>({
+    events:[],setTargetAtTime(){},cancelScheduledValues(){},
+    setValueAtTime(value,t){this.events.push(['set',value,t])},
+    linearRampToValueAtTime(value,t){this.events.push(['linear',value,t])},
+    exponentialRampToValueAtTime(value,t){this.events.push(['exp',value,t])},
+  })
   function node(kind){
     const n={
       kind,context:ctx,gain:param(),frequency:param(),Q:param(),pan:param(),detune:param(),
       threshold:param(),ratio:param(),attack:param(),release:param(),
       connect(output){this.connected=true;return output},disconnect(){this.connected=false},
-      start(at){this.startAt=at},stop(at=0){this.stopAt=at},setPeriodicWave(){},
+      start(at,offset){this.startAt=at;this.offset=offset},stop(at=0){this.stopAt=at},setPeriodicWave(){},
     }
     nodes.push(n)
     return n
@@ -157,6 +189,92 @@ function fakeContext(){
   }
   return ctx
 }
+
+function playbackContext(t){
+  const ctx=fakeContext()
+  globalThis.AudioContext=class{constructor(){return ctx}}
+  globalThis.window={setInterval(){return 1},clearInterval(){}}
+  t.after(()=>{delete globalThis.AudioContext;delete globalThis.window})
+  return ctx
+}
+
+test('guitars have silent envelope boundaries, no pick noise or stateful pooled shapers',async t=>{
+  const ctx=playbackContext(t)
+  const engine=new AudioEngine()
+  const score=fixture(1,Array(8).fill(1))
+  score.tracks.forEach((track,i)=>{
+    track.instrument=24+i
+    track.measures[0].beats=[beat(4,[{...note,effect:{slap:true}}])]
+  })
+  await engine.play(score)
+  assert.equal(ctx.nodes.filter(n=>n.kind==='BufferSource').length,0)
+  const shapers=ctx.nodes.filter(n=>n.kind==='WaveShaper').slice(1)
+  assert.deepEqual(shapers.map(n=>n.oversample),['none','none'])
+  const curve=ctx.nodes.find(n=>n.kind==='WaveShaper').curve
+  const transfer=x=>curve[Math.round((1+x*engine.headroom.gain.value)*(curve.length-1)/2)]
+  close(transfer(.5),.5)
+  assert.ok(transfer(1.25)>transfer(1) && transfer(2)<1)
+  const envelopes=ctx.nodes.map(n=>n.gain).filter(g=>g.events.length)
+  assert.ok(envelopes.length>=8)
+  for(const g of envelopes){
+    assert.equal(g.value,0)
+    assert.deepEqual(g.events[0],['set',0,.08])
+    assert.deepEqual(g.events.at(-1).slice(0,2),['linear',0])
+  }
+  engine.dispose()
+})
+
+test('dead strings use independent soft noise windows and vibrato fades in',async t=>{
+  const ctx=playbackContext(t)
+  const engine=new AudioEngine()
+  const score=fixture()
+  const dead={...note,type:'dead'}
+  const bend={type:'prebend',semitones:2,points:[{offset:0,semitones:2},{offset:0,semitones:1}]}
+  score.tracks[0].measures[0].beats=[beat(4,[dead,{...dead,string:2},{...note,effect:{bend,vibrato:true}}])]
+  await engine.play(score)
+  const noise=ctx.nodes.filter(n=>n.kind==='BufferSource')
+  assert.equal(noise.length,2)
+  assert.notEqual(noise[0].offset,noise[1].offset)
+  assert.ok(noise.every(n=>n.stopAt-n.startAt>=.07))
+  const oscillators=ctx.nodes.filter(n=>n.kind==='Oscillator')
+  const lfo=oscillators.find(n=>n.startAt>.08)
+  const depth=ctx.nodes.find(n=>n.gain.events.at(-1)?.[1]===22).gain
+  assert.deepEqual(depth.events[0],['set',0,lfo.startAt])
+  assert.ok(depth.events[1][2]>lfo.startAt)
+  const pitch=oscillators.find(n=>n.startAt===.08).frequency.events
+  close(pitch[0][1],440*2**((61-69)/12))
+  assert.ok(pitch[1][2]>.081)
+  engine.dispose()
+})
+
+test('steal and live stop fade on the audio clock, keeping buses until onended',async t=>{
+  const ctx=playbackContext(t)
+  const engine=new AudioEngine()
+  const score=fixture()
+  score.tracks[0].instrument=27
+  const ringing={...note,effect:{letRing:true}}
+  score.tracks[0].measures[0].beats=[beat(16,Array(MAX_VOICES).fill(ringing)),beat(16,[note])]
+  await engine.play(score)
+  ctx.currentTime=.10
+  engine.scheduler.pump(ctx.currentTime)
+  const sources=ctx.nodes.filter(n=>n.kind==='Oscillator')
+  assert.equal(sources.length,MAX_VOICES+1)
+  // Only the last unison note owns the lane when the new attack arrives.
+  const stolen=sources[MAX_VOICES-1]
+  close(stolen.stopAt,.205)
+  assert.ok(stolen.connected)
+  assert.ok(sources[0].stopAt>1)
+  ctx.currentTime=.12
+  engine.stop()
+  assert.ok(ctx.nodes.find(n=>n.kind==='StereoPanner').connected)
+  assert.equal(sources.at(-1).onended,null)
+  for(const source of sources.slice(0,-1)){
+    close(source.stopAt,.128)
+    source.onended()
+  }
+  assert.ok(ctx.nodes.filter(n=>n.kind==='StereoPanner').every(n=>!n.connected))
+  engine.dispose()
+})
 
 test('one engine reuses its noise and drive, caps voices and releases shared nodes on end/stop/dispose',async t=>{
   const ctx=fakeContext()

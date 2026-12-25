@@ -83,7 +83,9 @@ export class LookaheadScheduler {
 
   pump(now:number){
     const elapsed=now-this.origin
-    const earliest=elapsed-PUMP_MS/1000
+    // A wake-up can miss several subdivisions. Only tolerate floating-point
+    // roundoff, never move a whole timer interval of attacks onto this frame.
+    const earliest=elapsed-EPSILON
     const horizon=elapsed+LOOKAHEAD_SECONDS
     // Discard missed attacks after suspension. Never queue a burst of notes
     // at "now" or replay the count-in on the next pass through the loop.

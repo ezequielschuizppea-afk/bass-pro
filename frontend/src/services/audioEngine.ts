@@ -8,14 +8,20 @@ export const GP_AUDIO_SAMPLE_RATE=44100
 type Bus = {level:GainNode; pan:StereoPannerNode; volume?:number; balance?:number}
 type Voice = {
   at:number; end:number; sources:Set<AudioScheduledSourceNode>; nodes:AudioNode[]
+  gate:GainNode; fadeAt?:number; onRelease?:()=>void
   drive?:number; shaper?:WaveShaperNode; hat?:GainNode; track:number
 }
 export const MAX_VOICES=128
 const hz=(midi:number)=>440*2**((midi-69)/12)
 const curve=(fn:(x:number)=>number)=>Float32Array.from({length:2049},(_,i)=>fn(i/1024-1))
-const drives=new Map([[2.8,curve(x=>Math.tanh(2.1*x))],[6,curve(x=>Math.tanh(3.6*x))]])
-// Leave small signals untouched and bound peaks after compressor makeup gain.
-const ceiling=curve(x=>Math.abs(x)<=.75?x:Math.sign(x)*(.75+.22*Math.tanh((Math.abs(x)-.75)/.22)))
+const drives=new Map([[2.8,curve(x=>Math.tanh(1.8*x))],[6,curve(x=>Math.tanh(2.8*x))]])
+const FADE=.008
+// WaveShaper clamps the input to [-1,1] BEFORE lookup. Halve the input
+// and compensate in the curve so compressor peaks up to 2 still roll off.
+const ceiling=curve(input=>{
+  const x=input*2
+  return Math.abs(x)<=.75?x:Math.sign(x)*(.75+.22*Math.tanh((Math.abs(x)-.75)/.22))
+})
 
 // The oscillators and filtered transients are driven exclusively by score events.
 class Synth {
@@ -24,27 +30,46 @@ class Synth {
   private shapers=new Map<number,WaveShaperNode[]>()
   private hats=new Map<number,GainNode>()
   private active=new Set<Voice>()
+  private fading=new Set<Voice>()
+  private noiseOffset=0
 
   constructor(private ctx:AudioContext){
     this.noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate)
     const samples=this.noise.getChannelData(0)
     for(let i=0;i<samples.length;i++) samples[i]=Math.random()*2-1
   }
-  private voice(at:number,track:number){
+  private voice(out:AudioNode,at:number,track:number){
     if(this.active.size>=MAX_VOICES){
       // Prefer stealing a decaying tail to dropping a fresh attack. A pathological
       // chord larger than the entire budget must not allocate unlimited nodes.
       let victim:Voice|undefined
       for(const v of this.active)if(v.at<at && (!victim || v.end<victim.end)) victim=v
-      if(!victim)return
-      this.release(victim)
+      if(!victim || this.fading.size>=MAX_VOICES)return
+      this.fade(victim,Math.max(this.ctx.currentTime,at-FADE))
     }
-    const voice:Voice={at,end:at,track,sources:new Set(),nodes:[]}
+    const gate=this.ctx.createGain()
+    gate.connect(out)
+    const voice:Voice={at,end:at,track,gate,sources:new Set(),nodes:[gate]}
     this.active.add(voice)
     return voice
   }
+  private fade(v:Voice,at:number){
+    if(v.at>=at){this.release(v);return}
+    if(v.fadeAt!==undefined && v.fadeAt<=at)return
+    this.active.delete(v)
+    this.fading.add(v)
+    v.fadeAt=at
+    // Independent output gate: no need to cancel or reconstruct the current
+    // value of a pitch, drum or exponential amplitude envelope.
+    if(at+FADE>=v.end)return
+    const gain=v.gate.gain
+    gain.cancelScheduledValues(at)
+    gain.setValueAtTime(1,at)
+    gain.linearRampToValueAtTime(0,at+FADE)
+    for(const node of v.sources)node.stop(at+FADE)
+  }
   private release(v:Voice){
-    if(!this.active.delete(v))return
+    if(!this.active.delete(v) && !this.fading.delete(v))return
     for(const node of v.sources){
       node.onended=null
       node.stop()
@@ -57,8 +82,9 @@ class Synth {
       const pool=this.shapers.get(v.drive)!
       if(pool.length<12)pool.push(v.shaper)
     }
+    v.onRelease?.()
   }
-  private schedule(v:Voice,node:AudioScheduledSourceNode,at:number,end:number){
+  private schedule(v:Voice,node:AudioScheduledSourceNode,at:number,end:number,offset?:number){
     v.sources.add(node)
     v.end=Math.max(v.end,end)
     node.onended=()=>{
@@ -68,33 +94,57 @@ class Synth {
       // An additional partial or vibrato oscillator may share the filter chain.
       if(!v.sources.size)this.release(v)
     }
-    node.start(at)
+    if(offset===undefined)node.start(at)
+    else (node as AudioBufferSourceNode).start(at,offset)
     node.stop(end)
   }
-  stop(){
-    for(const v of this.active)this.release(v)
+  stop(disconnect:()=>void){
+    const voices=[...this.active,...this.fading].filter(v=>!v.onRelease)
+    let remaining=voices.length
+    if(!remaining)disconnect()
+    for(const v of voices){
+      v.onRelease=()=>{if(!--remaining)disconnect()}
+      this.fade(v,this.ctx.currentTime)
+    }
   }
-  private env(v:Voice,out:AudioNode,t:number,amp:number,d:number,attack=.002,hold=.1){
+  dispose(){
+    for(const v of [...this.active,...this.fading])this.release(v)
+  }
+  private env(v:Voice,out:AudioNode,t:number,amp:number,d:number,attack=.002,hold=.1,rounded=false){
     const gain=this.ctx.createGain()
+    // GainNode defaults to unity *before* the first scheduled value. A
+    // fractional start frame or a reused effect can otherwise leak at 0 dB.
+    gain.gain.value=0
     v.nodes.push(gain)
     const rise=Math.min(attack,d*.4)
     gain.gain.setValueAtTime(0,t)
+    if(rounded){
+      gain.gain.linearRampToValueAtTime(.15*amp,t+rise*.25)
+      gain.gain.linearRampToValueAtTime(.85*amp,t+rise*.75)
+    }
     gain.gain.linearRampToValueAtTime(amp,t+rise)
-    gain.gain.exponentialRampToValueAtTime(Math.max(.0001,amp*.55),t+rise+(d-rise)*hold)
-    gain.gain.exponentialRampToValueAtTime(.00001,t+d)
+    const decay=t+rise+(d-rise)*hold
+    gain.gain.exponentialRampToValueAtTime(Math.max(.0001,amp*.55),decay)
+    if(rounded){
+      // Preserve the string through the body of the note, then ease to zero.
+      gain.gain.exponentialRampToValueAtTime(amp*.08,decay+(t+d-decay)*.72)
+    }else gain.gain.exponentialRampToValueAtTime(.00001,t+d-Math.min(.002,d*.04))
+    gain.gain.linearRampToValueAtTime(0,t+d)
     gain.connect(out)
     return gain
   }
-  private transient(v:Voice,out:AudioNode,t:number,amp:number,d:number,freq:number,type:BiquadFilterType='highpass'){
+  private transient(v:Voice,out:AudioNode,t:number,amp:number,d:number,freq:number,type:BiquadFilterType='highpass',soft=false){
     const noise=this.ctx.createBufferSource(), filter=this.ctx.createBiquadFilter()
     v.nodes.push(filter)
     noise.buffer=this.noise
     filter.type=type
     filter.frequency.value=freq
-    filter.Q.value=.85
-    const gain=this.env(v,out,t,amp,d)
+    filter.Q.value=soft?-3:.85
+    const gain=soft?this.env(v,out,t,amp,d,.013,.16,true):this.env(v,out,t,amp,d)
     noise.connect(filter).connect(gain)
-    this.schedule(v,noise,t,t+d)
+    // Unpitched muted strings must not sum six identical noise samples.
+    if(soft)this.noiseOffset=(this.noiseOffset+.137)%1.8
+    this.schedule(v,noise,t,t+d,soft?this.noiseOffset:undefined)
     return gain
   }
   private tone(v:Voice,out:AudioNode,t:number,amp:number,d:number,freq:number,endFreq=freq,type:OscillatorType='sine'){
@@ -106,8 +156,8 @@ class Synth {
     this.schedule(v,osc,t,t+d)
   }
   click(out:AudioNode,t:number,accent:boolean){
-    const v=this.voice(t,-1)
-    if(v)this.tone(v,out,t,.13,.045,accent?1760:1080)
+    const v=this.voice(out,t,-1)
+    if(v)this.tone(v,v.gate,t,.13,.045,accent?1760:1080)
   }
   private drum(v:Voice,out:AudioNode,t:number,m:number,a:number){
     if(m===35||m===36){
@@ -156,8 +206,9 @@ class Synth {
   strike(out:AudioNode,t:number,tr:Track,event:Strike){
     const {note,beat,duration,legato,next}=event
     if(note.velocity<=0)return
-    const v=this.voice(t,event.index)
+    const v=this.voice(out,t,event.index)
     if(!v)return
+    out=v.gate
     const fx={...beat.effect,...note.effect}
     const amp=.18*(note.velocity??96)/127*(fx.heavyAccent?1.5:fx.accent?1.23:1)*
       (note.type==='ghost'||fx.ghost?.38:1)*(legato?.76:1)
@@ -177,38 +228,48 @@ class Synth {
     const synthLead=program>=80&&program<=87
     const pad=program>=88&&program<=103
     const sustained=organ||strings||vocal||brass||wind||pad
-    const slap=!!(fx.slap||fx.pop||program===36||program===37)
+    const slap=!guitar && !!(fx.slap||fx.pop||program===36||program===37)
     const drive=program===29?2.8:program===30?6:0
     const muted=!!fx.palmMute||program===28
     const dead=note.type==='dead'||fx.dead
     const freq=hz(m)*(fx.harmonic||program===31?2:1)
-    const d=Math.max(.035,dead?.045:muted?Math.min(.18,duration*.5):fx.staccato?duration*.38:
-      fx.letRing?duration+.9:duration+(piano?.28:chromatic?.45:sustained?.14:fx.hammer||fx.slide?.06:.015))
-    // Dead/ghost muted notes: short woody damped strum on guitars/basses (NO loud noise + sine chirp!).
+    const linked=next!==undefined && (fx.hammer||fx.slide==='legato')
+    const d=Math.max(.035,muted?Math.min(.18,guitar?duration*.75+.012:duration*.5):fx.staccato?duration*.38:
+      fx.letRing && !(guitar && next!==undefined)?duration+.9:
+      duration+(guitar?linked?.022:.014:piano?.28:chromatic?.45:sustained?.14:fx.hammer||fx.slide?.06:.015))
     if(dead){
-      if(guitar||bass){
-        this.transient(v,out,t,amp*(bass?.18:.14),.032,bass?480:780,'bandpass')
+      if(guitar){
+        this.transient(v,out,t,amp*.085,.085,440,'lowpass',true)
+      }else if(bass){
+        this.transient(v,out,t,amp*.18,.032,480,'bandpass')
       }else{
         this.tone(v,out,t,amp*.14,.04,freq,freq,'triangle')
       }
       return
     }
-    // Soften high-gain transient clicks: route tiny warm pick texture through the note's lowpass filter
-    // instead of firing a raw 2200 Hz noise pop directly onto the bus (which sounded like "哒哒哒" on lead guitar).
-    const attack=legato?.012:strings||pad?.065:vocal?.055:brass?.028:wind?.03:organ?.008:chromatic?.005:synthLead?.012:drive?.009:.006
-    const hold=muted?.08:sustained||synthLead||drive?.88:slap?.2:.48
-    const gain=this.env(v,out,t,amp*(vocal?.78:strings||pad?.65:brass?.72:organ?.7:drive?.88:1),d,attack,hold)
+    const attack=legato?.012:guitar?drive?.014:.010:strings||pad?.065:vocal?.055:brass?.028:wind?.03:organ?.008:chromatic?.005:synthLead?.012:.006
+    const hold=guitar?muted?.20:linked?.9:drive?.72:.58:muted?.08:sustained||synthLead?.88:slap?.2:.48
+    const gain=this.env(v,out,t,amp*(vocal?.78:strings||pad?.65:brass?.72:organ?.7:drive?.82:1),d,attack,hold,guitar)
     const filter=this.ctx.createBiquadFilter()
     v.nodes.push(filter)
     filter.type='lowpass'
-    filter.Q.value=muted?.45:wind||vocal?.7:.62
-    const brightness=muted?680:slap?6400:bass?1750:acoustic?5200:piano?4400:chromatic?5000:
-      organ?2900:strings?2000:vocal?1600:brass?2500:wind?2100:pad?1350:synthLead?2600:drive?2900:3400
-    filter.frequency.setValueAtTime(Math.max(freq*1.8,brightness),t)
+    // Web Audio lowpass Q is in dB. Avoid a resonant peak, especially
+    // after clipping. Keep the fundamental audible as the string darkens.
+    filter.Q.value=guitar?-3:muted?.45:wind||vocal?.7:.62
+    const brightness=muted?680:slap?6400:bass?1750:acoustic?4100:piano?4400:chromatic?5000:
+      organ?2900:strings?2000:vocal?1600:brass?2500:wind?2100:pad?1350:synthLead?2600:drive?2450:guitar?3000:3400
+    filter.frequency.setValueAtTime(Math.max(freq*(guitar?1.4:1.8),brightness),t)
     filter.frequency.exponentialRampToValueAtTime(
-      Math.max(freq*1.2,brightness*(sustained?.82:synthLead?.72:drive?.58:.24)),t+Math.min(.45,d))
-    filter.connect(gain)
-    if(!legato && !sustained && !synthLead && !chromatic){
+      Math.max(freq*1.2,brightness*(sustained?.82:synthLead?.72:drive?.67:guitar?.38:.24)),t+Math.min(guitar?.19:.45,d))
+    if(drive){
+      const cab=this.ctx.createBiquadFilter()
+      cab.type='lowpass'
+      cab.frequency.value=3100
+      cab.Q.value=-3
+      filter.connect(cab).connect(gain)
+      v.nodes.push(cab)
+    }else filter.connect(gain)
+    if(!guitar && !legato && !sustained && !synthLead && !chromatic){
       const pAmp=amp*(slap?.26:muted?.07:.032)
       const pDur=slap?.038:.014
       this.transient(v,filter,t,pAmp,pDur,bass?820:1350,'bandpass')
@@ -220,7 +281,9 @@ class Synth {
       if(!shaper){
         shaper=this.ctx.createWaveShaper()
         shaper.curve=drives.get(drive)!
-        shaper.oversample='2x'
+        // Only pool memoryless waveshapers. Chromium's 2x resampler can
+        // emit the previous voice's filter history on reconnection.
+        shaper.oversample='none'
       }
       v.shaper=shaper
       v.drive=drive
@@ -242,39 +305,59 @@ class Synth {
       slap?this.wave('slap',[1,.72,.39,.51,.24,.17,.12,.25]):
       bass?this.wave('bass',[1,.54,.27,.12,.04,.08]):
       piano?this.wave('piano',[1,.49,.24,.12,.19,.07,.04]):
-      acoustic?this.wave('steel',[1,.58,.24,.34,.16,.1,.07,.035]):
+      acoustic?this.wave('steel',[1,.52,.23,.24,.11,.065,.04,.02]):
+      guitar?this.wave('pickup',[1,.31,.26,.085,.065,.035,.02]):
       this.wave('electric',[1,.31,.4,.09,.13,.065,.08]))
     const slide=fx.slide, bend=fx.bend
     const from=slide==='inBelow'?-4:slide==='inAbove'?4:0
-    const to=slide==='outDown'?-5:slide==='outUp'?5:slide && next!==undefined?next-m:0
+    const to=slide==='outDown'?-5:slide==='outUp'?5:
+      (slide==='shift'||slide==='legato') && next!==undefined?next-m:0
     const bendAmount=bend?clamp(bend.semitones,-12,12):0
     const pre=bend?.type==='prebend'||bend?.type==='release'
     const endBend=bend?.type==='release'?0:bendAmount
     const target=(offset:number)=>freq*2**(offset/12)
-    osc.frequency.setValueAtTime(target(from+(pre?bendAmount:0)),t)
+    const partials=[osc]
+    // A decaying pitched overtone replaces the broadband pick on driven
+    // strings. It follows the same pitch automation, including vibrato.
+    if(drive && !legato && !muted && !fx.harmonic){
+      const overtone=this.ctx.createOscillator()
+      overtone.detune.value=1200
+      const length=Math.min(d,.16)
+      overtone.connect(this.env(v,filter,t,.13,length,.016,.18,true))
+      partials.push(overtone)
+      this.schedule(v,overtone,t,t+length)
+    }
+    const points=new Map<number,number>([[0,pre?bendAmount:0]])
     if(bend?.points?.length){
-      let last=0,amount=0
+      let last=0
       for(const point of bend.points){
-        const nextOffset=clamp(point.offset,last,1)
-        const when=Math.max(t+0.001,t+nextOffset*d)
-        last=nextOffset
-        amount=clamp(point.semitones,-12,12)
-        const shift=from*Math.max(0,1-last/.15)+to*Math.max(0,(last-.75)/.25)
-        osc.frequency.exponentialRampToValueAtTime(target(amount+shift),when)
+        last=clamp(point.offset,last,1)
+        points.set(last,clamp(point.semitones,-12,12))
       }
-      if(last<1)osc.frequency.exponentialRampToValueAtTime(target(amount+to),t+d)
+      points.set(1,points.get(last)!)
     }else{
-      osc.frequency.exponentialRampToValueAtTime(target(pre?bendAmount:0),t+.15*d)
-      osc.frequency.exponentialRampToValueAtTime(target(endBend),t+.61*d)
-      osc.frequency.exponentialRampToValueAtTime(target(endBend+to),t+.98*d)
+      points.set(.15,pre?bendAmount:0)
+      points.set(.61,endBend)
+      points.set(.98,endBend)
+    }
+    for(const [offset,amount] of points){
+      const shift=from*Math.max(0,1-offset/.15)+to*clamp((offset-.75)/.23,0,1)
+      for(const partial of partials){
+        if(!offset)partial.frequency.setValueAtTime(target(amount+shift),t)
+        else partial.frequency.exponentialRampToValueAtTime(target(amount+shift),t+offset*d)
+      }
     }
     if(fx.vibrato || fx.trill){
       const lfo=this.ctx.createOscillator(),depth=this.ctx.createGain()
       v.nodes.push(depth)
       lfo.frequency.value=fx.trill?9:5.6
-      depth.gain.value=fx.trill?90:22
-      lfo.connect(depth).connect(osc.detune)
-      this.schedule(v,lfo,t+d*.18,t+d)
+      const start=t+d*.18
+      depth.gain.value=0
+      depth.gain.setValueAtTime(0,start)
+      depth.gain.linearRampToValueAtTime(fx.trill?90:22,start+Math.min(.03,d*.2))
+      lfo.connect(depth)
+      for(const partial of partials)depth.connect(partial.detune)
+      this.schedule(v,lfo,start,t+d)
     }
     if(piano || synthLead) this.tone(v,filter,t,.28,d*.9,freq*(piano?2.005:1.006))
     osc.connect(input)
@@ -285,6 +368,7 @@ class Synth {
 export class AudioEngine {
   private ctx?:AudioContext
   private master?:DynamicsCompressorNode
+  private headroom?:GainNode
   private limiter?:WaveShaperNode
   private synth?:Synth
   private generation=0
@@ -460,17 +544,22 @@ export class AudioEngine {
     this.scheduler=undefined
     this.backingRun=undefined
     if(this.backingEl && !this.backingEl.paused)this.backingEl.pause()
-    this.synth?.stop()
-    for(const {level,pan} of this.buses){
-      level.disconnect()
-      pan.disconnect()
+    const buses=this.buses,click=this.clickBus
+    const disconnect=()=>{
+      for(const {level,pan} of buses){
+        level.disconnect()
+        pan.disconnect()
+      }
+      click?.disconnect()
     }
-    this.clickBus?.disconnect()
+    if(this.synth)this.synth.stop(disconnect)
+    else disconnect()
     this.clickBus=undefined
     this.buses=[]
   }
   dispose(){
     this.stop()
+    this.synth?.dispose()
     this.backingSrc?.disconnect()
     this.backingSrc=undefined
     this.backingBus?.level.disconnect()
@@ -484,6 +573,8 @@ export class AudioEngine {
       this.backingUrl=''
     }
     this.master?.disconnect()
+    this.headroom?.disconnect()
+    this.headroom=undefined
     this.limiter?.disconnect()
     void this.ctx?.close()
     this.ctx=this.master=this.limiter=this.synth=undefined
@@ -504,7 +595,9 @@ export class AudioEngine {
       this.master.release.value=.12
       this.limiter=ctx.createWaveShaper()
       this.limiter.curve=ceiling
-      this.master.connect(this.limiter).connect(ctx.destination)
+      this.headroom=ctx.createGain()
+      this.headroom.gain.value=.5
+      this.master.connect(this.headroom).connect(this.limiter).connect(ctx.destination)
     }
     const bt=score.backingTrack
     this.backingState=bt

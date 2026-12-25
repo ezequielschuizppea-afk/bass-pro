@@ -285,25 +285,25 @@ function defaultClefForTuning(tuning: number[], isPerc: boolean): string {
   return low <= 45 ? 'bass' : 'treble'
 }
 
-// Convert a fraction of a quarter note to the nearest standard Duration tuple (for merged multi-voice beats).
-function splitQuarters(len: number): Duration[] {
-  const table: [number, Duration][] = [
-    [4, { value: 1 }], [3, { value: 2, dotted: true }], [2, { value: 2 }],
-    [1.5, { value: 4, dotted: true }], [1, { value: 4 }],
-    [0.75, { value: 8, dotted: true }], [0.5, { value: 8 }],
-    [0.375, { value: 16, dotted: true }], [0.25, { value: 16 }],
-    [1 / 6, { value: 8, tuplet: { enters: 3, times: 2 } }],
-    [0.125, { value: 32 }], [0.0625, { value: 64 }],
-  ]
-  const out: Duration[] = []
-  let rem = len
-  for (let guard = 0; guard < 12 && rem > 1e-4; guard++) {
-    const match = table.find(([q]) => q <= rem + 1e-4)
-    if (!match) break
-    out.push({ ...match[1] })
-    rem -= match[0]
+// Reuse the written rhythm when possible. A new boundary from another
+// voice can also cut across a tuplet, so don't round to a shorter binary note.
+function intervalDuration(span: number): Duration {
+  const values = [1, 2, 4, 8, 16, 32, 64, 128]
+  for (const value of values) {
+    if (Math.abs(4 / value - span) < 1e-8) return { value }
+    if (Math.abs(6 / value - span) < 1e-8) return { value, dotted: true }
   }
-  return out.length ? out : [{ value: 16 }]
+  const value = values.find(v => 4 / v < span * 2 - 1e-8) ?? 128
+  const ratio = span * value / 4
+  let best = { enters: 1, times: 1 }
+  for (let enters = 2; enters <= 128; enters++) {
+    const times = Math.round(ratio * enters)
+    if (times < 1 || times > 128) continue
+    const error = Math.abs(times / enters - ratio)
+    if (error < Math.abs(best.times / best.enters - ratio)) best = { enters, times }
+    if (error < 1e-7) break
+  }
+  return { value, tuplet: best }
 }
 
 function combineVoices(lanes: Beat[][], meter: Meter, nextBeatId: () => string): Beat[] {
@@ -311,56 +311,46 @@ function combineVoices(lanes: Beat[][], meter: Meter, nextBeatId: () => string):
   if (!active.length) return [{ id: nextBeatId(), duration: { value: meter.den }, isRest: true, notes: [] }]
   if (active.length === 1) return active[0]
 
-  // Collect grace notes at bar onset and merge all non-grace notes by exact onset quarter position.
-  const events: { at: number; beat: Beat; notes: Note[] }[] = []
-  const onsets = new Set<number>()
+  // Match backend.combine_voices: both starts and ends split the grid.
+  // Quantize only the lookup key, keeping the accumulated time unrounded.
+  type Fragment = { beat: Beat; end: number }
+  const events = new Map<number, Fragment[]>()
+  const key = (q: number) => Math.round(q * 1e9) / 1e9
   for (const lane of active) {
     let q = 0
-    for (const b of lane) {
-      if (b.graceNotes) {
-        events.push({ at: Math.round(q * 960) / 960, beat: b, notes: b.notes })
+    for (const beat of lane) {
+      const at = key(q)
+      if (!beat.graceNotes) q += quarters(beat.duration)
+      if (!events.has(at)) events.set(at, [])
+      events.get(at)!.push({ beat, end: key(q) })
+    }
+    if (!events.has(key(q))) events.set(key(q), [])
+  }
+  const grid = [...events.keys()].sort((a, b) => a - b)
+  const out: Beat[] = []
+  let held: { note: Note; end: number }[] = []
+  for (const [i, start] of grid.entries()) {
+    const next = grid[i + 1]
+    const extra: Partial<Beat> = {}
+    let duration: Duration | undefined
+    held = held.filter(h => h.end > start)
+    for (const { beat, end } of events.get(start)!) {
+      if (beat.graceNotes) {
+        out.push(beat)
         continue
       }
-      const key = Math.round(q * 960) / 960
-      onsets.add(key)
-      events.push({ at: key, beat: b, notes: b.notes })
-      q += quarters(b.duration)
+      if (end === next) duration ??= beat.duration
+      for (const note of beat.notes) held.push({ note, end })
+      if (beat.lyrics) extra.lyrics ??= beat.lyrics
+      if (beat.chord) extra.chord ??= beat.chord
+      if (beat.text) extra.text ??= beat.text
+      if (beat.effect) extra.effect = { ...extra.effect, ...beat.effect }
     }
-  }
-  const barLen = Math.max(meter.num * 4 / meter.den, ...[...onsets])
-  onsets.add(Math.round(barLen * 960) / 960)
-  const grid = [...onsets].sort((a, b) => a - b)
-
-  const out: Beat[] = []
-  for (let gi = 0; gi < grid.length - 1; gi++) {
-    const start = grid[gi]
-    const span = grid[gi + 1] - start
-    if (span <= 1e-4) continue
-    const matching = events.filter(e => !e.beat.graceNotes && Math.abs(e.at - start) < 1e-3)
-    const graces = events.filter(e => e.beat.graceNotes && Math.abs(e.at - start) < 1e-3)
-    for (const g of graces) out.push(g.beat)
-    const notes: Note[] = []
-    let extra: Partial<Beat> = {}
-    for (const ev of matching) {
-      for (const n of ev.notes) notes.push(n)
-      if (!extra.lyrics && ev.beat.lyrics) extra.lyrics = ev.beat.lyrics
-      if (!extra.chord && ev.beat.chord) extra.chord = ev.beat.chord
-      if (!extra.text && ev.beat.text) extra.text = ev.beat.text
-      if (!extra.effect && ev.beat.effect) extra.effect = ev.beat.effect
-    }
-    const parts = splitQuarters(span)
-    parts.forEach((dur, idx) => {
-      const beatNotes = idx === 0
-        ? notes
-        : notes.map(n => ({ ...n, type: 'tie', continuation: true }))
-      out.push({
-        id: nextBeatId(),
-        duration: dur,
-        isRest: beatNotes.length === 0,
-        notes: beatNotes,
-        ...(idx === 0 ? extra : {}),
-      })
-    })
+    if (next === undefined) break
+    const notes = held.map(h => h.note)
+    out.push({ id: nextBeatId(), duration: duration ?? intervalDuration(next - start),
+      isRest: !notes.length, notes, ...extra })
+    held = held.map(({ note, end }) => ({ note: { ...note, type: 'tie', continuation: true }, end }))
   }
   return out.length ? out : active[0]
 }
