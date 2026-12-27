@@ -35,6 +35,14 @@ export async function importScore(file:File){
     frames+=Math.max(4,...score.tracks.map(t=>measureDuration(t.measures[i].beats)))*4
     if(frames>480000)throw Error('乐谱过长，请分段导入')
   }
+  // A project can contain expired server IDs or blob URLs from another session.
+  if(/\.json$/i.test(file.name)&&score.backingTrack){
+    const bt=score.backingTrack
+    if(isOfflineOrigin()||!/^\/api\/audio\/[a-zA-Z0-9_-]+$/.test(bt.audioUrl||'')){
+      delete bt.audioUrl
+      bt.missing=true
+    }
+  }
   prepare(score,"balanced")
   return score
 }

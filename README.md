@@ -1,4 +1,20 @@
-# Bass Pro
+# Bass Pro 与 Bass Pro Live
+
+本仓库包含两个独立软件。制谱和转换文件用 **Bass Pro**，排练或演出看谱用 **Bass Pro Live**。
+
+| 软件 | 主要用途 | 启动入口 | 默认端口 | Android 包名 | Release 标签 |
+| --- | --- | --- | --- | --- | --- |
+| Bass Pro | 多轨制谱、PDF 转 GP5、简谱互转 | `run.py` · [编辑器](http://127.0.0.1:5180/index.html) | 5180 | `com.basspro.app` | `studio-v*` |
+| Bass Pro Live | 现场看谱、原唱对齐、翻唱适配、实时听音控速 | `run_live.py` · [现场版](http://127.0.0.1:5181/live) | 5181 | `com.basspro.live` | `live-v*` |
+
+在 [Releases 列表](https://github.com/ezequielschuizppea-afk/bass-pro/releases) 按标签选择下载，实际可用版本以已发布的附件为准。
+
+- **下载 Bass Pro** 请选 `studio-v*` 下对应平台的编辑器安装包。早期 `v1.0.x` 为编辑器版本。
+- **下载 Bass Pro Live** 请选 `live-v*` 下对应平台的现场版安装包。首次使用请看 [Live 三步上手与原唱对齐](LIVE.md)。
+
+Live 快速上手请点「打开乐谱」，没有原唱时点「导入音频」。选择「对齐 / 翻唱」校准拍点、设置移调并保存本曲配置，排练时点「开启监听」。
+
+下文介绍 Bass Pro 编辑器。
 
 [中文说明](#中文说明) | [English](#english)
 
@@ -12,7 +28,7 @@
 
 ### 新手直接下载
 
-前往 [**Releases 页面**](https://github.com/ezequielschuizppea-afk/bass-pro/releases/latest) 下载最新发行包：
+前往 [**Releases 页面**](https://github.com/ezequielschuizppea-afk/bass-pro/releases) 选择 Bass Pro 编辑器版本。
 
 - **Windows 电脑端（`BassPro.exe`）**：单文件免安装，双击即可自动打开浏览器进入编辑工作台（无需安装 Python 或 Node.js）。
   - 首次运行若弹出 Windows SmartScreen 提示，点 **“更多信息 → 仍要运行”** 即可（也可对照 Release 页面提供的 `SHA-256` 校验值）。
@@ -94,7 +110,7 @@ node tests\playback_benchmark.mjs
 
 ### Quick Download
 
-Grab the latest prebuilt binaries from [**GitHub Releases**](https://github.com/ezequielschuizppea-afk/bass-pro/releases/latest):
+Choose the editor release (`studio-v*`) on [**GitHub Releases**](https://github.com/ezequielschuizppea-afk/bass-pro/releases). The separate [Bass Pro Live](LIVE.md) stage app uses `live-v*`.
 
 - **Windows (`BassPro.exe`)**: Standalone single-file executable (no Python or Node.js required). Run `BassPro.exe --lan` to expose the server on your local Wi-Fi for phone access.
 - **Android (`BassPro.apk`)**: Starting in v1.0.1, supports **offline demo mode** (tap “跳过，直接进入离线版” to browse, edit, and play back the demo score, switch all 6 views, and use the fretboard/keyboard/drum pads & mixer without a PC); connect to `BassPro.exe --lan` (or a self-hosted instance) for full PDF-to-GP5, `.gp/.gp5` I/O, and embedded audio track support.

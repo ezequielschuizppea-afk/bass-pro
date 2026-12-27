@@ -1,7 +1,8 @@
 import {timeline,type Event} from '../../services/timeline'
 import {createPlayhead} from '../../services/playhead'
 import {Synth} from '../../services/audioEngine'
-import type {Score} from '../../types/score'
+import type {Score,BackingTrack} from '../../types/score'
+import {alignmentGrid,type Alignment} from './alignment'
 import {clamp} from '../../utils/music'
 import type {Sound} from '../settings'
 
@@ -29,16 +30,34 @@ export class LiveTransport {
   private buses:GainNode[]=[]
   private click?:GainNode
   private backingEl?:HTMLAudioElement
+  readonly grid
+  mapping:Alignment
+  private backing?:BackingTrack
   private sound:Sound='silent'
   private mix:Score
   private mediaError=false
   onError=(message:string)=>{}
+  transpose=0
+  private initialRate=1
+  setInitialRate(rate:number){
+    this.initialRate=rate
+    this.setLiveRate(rate)
+    this.mapping=this.grid.mapping(this.backing,rate)
+    this.syncBacking(true)
+  }
+  get recordingTime(){
+    const el=this.backingEl
+    return el&&!el.paused&&!el.seeking?el.currentTime:undefined
+  }
   rate=1
   position=0
   playing=false
   pulse=-Infinity
-  constructor(readonly score:Score,private now=()=>performance.now()/1000,plan=timeline(score,{metronome:true})){
+  constructor(readonly score:Score,private now=()=>performance.now()/1000,plan=timeline({...score,backingTrack:undefined},{metronome:true})){
     this.mix=score
+    this.grid=alignmentGrid(score)
+    this.backing=score.backingTrack
+    this.mapping=this.grid.mapping(this.backing,this.initialRate)
     this.plan=plan
     this.cursors=score.tracks.map(()=>[])
     for(const e of this.plan.events)if(e.kind==='cursor')this.cursors[e.index].push(e)
@@ -97,7 +116,24 @@ export class LiveTransport {
     this.head.publish({...e.head,elapsedMs:(this.position-e.at)*1000/this.rate,
       durationMs:e.head.durationMs/this.rate})
   }
+  private releaseBacking(){
+    const el=this.backingEl
+    this.backingEl=undefined
+    el?.pause()
+    el?.removeAttribute('src')
+    el?.load()
+    this.mediaError=false
+  }
+  setBacking(bt?:BackingTrack){
+    this.configure(this.sound,{...this.mix,backingTrack:bt})
+  }
   configure(sound:Sound,mix:Score){
+    const changed=this.backing!==mix.backingTrack
+    if(changed){
+      if(this.backing?.audioUrl!==mix.backingTrack?.audioUrl||mix.backingTrack?.missing)this.releaseBacking()
+      this.backing=mix.backingTrack
+      this.mapping=this.grid.mapping(this.backing,this.initialRate)
+    }
     this.mix=mix
     if(this.sound!==sound){
       this.sound=sound
@@ -133,17 +169,19 @@ export class LiveTransport {
         this.backingEl.preservesPitch=true
       }
       this.backingEl.volume=!bt.enabled||bt.muted||solo&&!bt.solo?0:clamp(bt.volume/127,0,1)
+      if(changed)this.syncBacking(true)
     }
   }
   private syncBacking(force=false){
     const el=this.backingEl,bt=this.mix.backingTrack
     if(!el||!bt||!this.playing||this.sound!=='band'||this.mediaError)return
-    const time=this.position-(bt.framePadding||0)/(bt.sampleRate||44100)
-    if(time<0||time>=el.duration||!bt.enabled){if(!el.paused)el.pause();return}
-    if(Math.abs(el.playbackRate-this.rate)>.001)el.playbackRate=this.rate
+    const {time,slope}=this.mapping.at(this.position)
+    if(time<0||time>=el.duration||!bt.enabled||!Number.isFinite(time)){if(!el.paused)el.pause();return}
+    const speed=clamp(this.rate*slope,.25,4)
+    if(Math.abs(el.playbackRate-speed)>.001)el.playbackRate=speed
     if(force||el.paused||Math.abs(el.currentTime-time)>.125)el.currentTime=time
     if(el.paused)void el.play().catch(e=>{
-      if(e.name!=='AbortError'){this.mediaError=true;this.onError('无法播放原曲，请检查音频格式或播放权限')}
+      if(this.backingEl===el&&e.name!=='AbortError'){this.mediaError=true;this.onError('无法播放原曲，请检查音频格式或播放权限')}
     })
   }
   pump(){
@@ -166,15 +204,18 @@ export class LiveTransport {
       const at=this.ctx.currentTime+Math.max(0,dt)
       if(this.sound==='click'&&e.kind==='click')this.synth.click(this.click!,at,e.accent)
       if(this.sound==='band'&&e.kind==='strike'){
-        this.synth.strike(this.buses[e.index],at,this.mix.tracks[e.index],{...e,duration:e.duration/this.rate})
+        const track=this.mix.tracks[e.index]
+        const shift=track.isPercussion||track.channel===9?0:this.transpose
+        const note=shift?{...e.note,midi:clamp(e.note.midi+shift,0,127)}:e.note
+        const next=e.next===undefined?undefined:clamp(e.next+shift,0,127)
+        this.synth.strike(this.buses[e.index],at,track,{...e,note,next,duration:e.duration/this.rate})
       }
     }
   }
   dispose(){
     this.pause()
     this.synth?.dispose()
-    this.backingEl?.removeAttribute('src')
-    this.backingEl?.load()
+    this.releaseBacking()
     void this.ctx?.close()
   }
 }

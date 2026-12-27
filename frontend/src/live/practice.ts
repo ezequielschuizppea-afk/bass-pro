@@ -30,5 +30,5 @@ export function practice():Score{
     return track
   })
   return {id:'live-exercise',meta:{title:'霓虹夜行',artist:'乐队合练曲',tempo:112,
-    keySignature:'EMinor',timeSignature:{num:4,den:4}},measures,tracks}
+    keySignature:'GMajor',keyMode:'minor',timeSignature:{num:4,den:4}},measures,tracks}
 }

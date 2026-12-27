@@ -30,7 +30,7 @@ export class SpectrumAnalyzer {
         this.samples=undefined
       }
     }else if(db<this.noiseDb+9)this.noiseDb+=(db-this.noiseDb)*(db<this.noiseDb?.03:.003)
-    const hz=sampleRate/4096,c=new Float32Array(12)
+    const hz=sampleRate/4096,c=new Float32Array(12),bass=new Float32Array(12)
     let low=0,mid=0,high=0
     for(let i=2;i<spectrum.length-2 && i*hz<=7800;i++){
       const f=i*hz,a=spectrum[i],amp=10**(a/20)*gain
@@ -47,12 +47,13 @@ export class SpectrumAnalyzer {
       const prominence=clamp((a-(spectrum[i-2]+spectrum[i+2])/2-4)/20,0,1)
       const midi=Math.round(69+12*Math.log2(pitch/440))
       c[midi%12]+=prominence*Math.sqrt(amp)
+      if(pitch<190)bass[midi%12]+=prominence*Math.sqrt(amp)
     }
     const scale=1/Math.max(.003,rms*gain)
     return {time,db,noiseDb:this.noiseDb,crest:peak/Math.max(rms,1e-6),
       lowOnset:Math.tanh(low*scale),midOnset:Math.tanh(mid*scale*.5),
       highOnset:Math.tanh(high*scale*.45),onset:Math.tanh((low+.5*mid+.45*high)*scale),
-      chroma:normalize(c)}
+      chroma:normalize(c),bassChroma:normalize(bass)}
   }
 }
 

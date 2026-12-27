@@ -3,9 +3,14 @@ import type {Score} from '../../types/score'
 import {measureDuration} from '../../utils/music'
 import type {Focus} from '../settings'
 
-export type Features={chroma:Float32Array,onset:number,lowOnset:number,highOnset:number}
+export type Features={chroma:Float32Array,bassChroma?:Float32Array,onset:number,lowOnset:number,highOnset:number}
+export function shiftChroma(c:Float32Array,semitones:number){
+  const out=new Float32Array(12),shift=(Math.round(semitones)%12+12)%12
+  for(let i=0;i<12;i++)out[(i+shift)%12]=c[i]
+  return out
+}
 export type Frame=Features & {
-  frameIndex:number, scoreSec1x:number, measure:number, beat:number, beatProgress:number, nominalBpm:number, q:number
+  frameIndex:number, scoreSec1x:number, measure:number, beat:number, beatProgress:number, nominalBpm:number, q:number,beatsPerQuarter?:number
 }
 export function normalize(c:Float32Array) {
   const norm=Math.hypot(...c)
@@ -24,7 +29,7 @@ export function frameAt(frames:Frame[],sec:number){
 
 // Walk the same repeat, grace, tie and tempo plan that drives the synth.
 // q is unfolded quarter time. Beat/progress are measured in printed meter units.
-export function scoreFingerprint(score:Score,focus:Focus='balanced',plan=timeline(score)):Frame[]{
+export function scoreFingerprint(score:Score,focus:Focus='balanced',plan=timeline(score),transposeSemitones=0):Frame[]{
   const bars=barMap(score)
   const strikes=plan.events.filter((e):e is Strike=>e.kind==='strike'&&e.note.velocity>0)
   const frames:Frame[]=[]
@@ -37,7 +42,7 @@ export function scoreFingerprint(score:Score,focus:Focus='balanced',plan=timelin
       const time=timeAt(marks,q,1),sec=origin+time.seconds
       const step=60/time.bpm*.25
       const beat=q*meter.den/4
-      const chroma=new Float32Array(12)
+      const chroma=new Float32Array(12),bassChroma=new Float32Array(12)
       let low=0,high=0
       while(i<strikes.length&&strikes[i].at<=sec+step*.45)active.push(strikes[i++])
       active=active.filter(e=>sec-e.at<e.duration+.28)
@@ -54,10 +59,12 @@ export function scoreFingerprint(score:Score,focus:Focus='balanced',plan=timelin
         const value=weight*Math.exp(-Math.max(0,age-e.duration)*14)
         // Second harmonic folds to the root, third to the fifth.
         chroma[m%12]+=value*1.24
+        if(bass)bassChroma[m%12]+=value
         chroma[(m+7)%12]+=value*.18
       }
-      frames.push({measure,beat:Math.floor(beat),beatProgress:beat%1,q:total+q,
-        frameIndex:frames.length,scoreSec1x:sec,nominalBpm:time.bpm,chroma:normalize(chroma),
+      frames.push({measure,beat:Math.floor(beat),beatProgress:beat%1,q:total+q,beatsPerQuarter:meter.den/4,
+        frameIndex:frames.length,scoreSec1x:sec,nominalBpm:time.bpm,chroma:normalize(transposeSemitones?shiftChroma(chroma,transposeSemitones):chroma),
+        bassChroma:normalize(transposeSemitones?shiftChroma(bassChroma,transposeSemitones):bassChroma),
         onset:Math.tanh(low+high),lowOnset:Math.tanh(low),highOnset:Math.tanh(high)})
     }
     total+=length

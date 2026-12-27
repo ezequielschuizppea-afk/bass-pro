@@ -11,7 +11,7 @@ button[aria-pressed=true],button[aria-pressed=true]:hover{color:var(--lime);back
 button:focus-visible,.dropdown:focus-within{outline:2px solid var(--lime)}
 button:disabled{opacity:.33;cursor:default}
 button svg,.dropdown svg,.rehearse svg,h3 svg,.position svg{width:18px;height:18px;flex:none;stroke-width:1.85}
-button:where([title]:not(.list,.play,.sounds button)):has(>svg:only-child){padding:0;width:36px;flex:none}
+button:where([title]:not(.list,.play,.sounds button,.listen,.audio-btn,.diy-btn)):has(>svg:only-child){padding:0;width:36px;flex:none}
 header,.toolbar,nav,footer{flex:none;background:var(--panel);padding:0 clamp(14px,2.4vw,42px)}
 header{height:70px;border-bottom:1px solid var(--line);gap:5px}
 .brand{font:italic 800 22px Arial;letter-spacing:-1px;margin-right:22px;white-space:nowrap}
@@ -125,7 +125,7 @@ input[role=switch]:checked:after{margin-left:auto;background:#1d2821}
   .status{width:117px;margin:0;padding:0 5px}.status small{font-size:10px}
   .song{padding:0 4px;max-width:18vw}.song strong{font-size:14px}
   button,.dropdown{padding:0 8px;gap:5px;font-size:13px}
-  button:where([title]:not(.list,.play,.sounds button)):has(>svg:only-child){width:30px}
+  button:where([title]:not(.list,.play,.sounds button,.listen,.audio-btn,.diy-btn)):has(>svg:only-child){width:30px}
   .parts button{height:33px;padding:0 11px;font-size:13px}
   nav button{padding:0 8px;height:26px;gap:6px;font-size:12px}
   .dock{gap:5px}.speed strong{font-size:17px}.position strong{font-size:13px}
@@ -169,4 +169,106 @@ input[role=switch]:checked:after{margin-left:auto;background:#1d2821}
   .sounds{gap:0}.sounds button{padding:2px}
   .simulations{gap:4px}.simulations button{padding:0 5px}
   nav{padding-bottom:8px}
+}
+.guide,.startup{flex:none;padding:9px clamp(12px,2.4vw,42px);border-bottom:1px solid var(--line)}
+.guide{display:flex;align-items:center;justify-content:space-between;background:#233328}
+.guide strong{color:#ceffad;font-size:15px}
+.guide p,.trial p{margin:4px 0 0;font-size:13px;color:#c3cec9}
+.startup{background:#191c22}
+.startup .line>button,.audio-btn{background:#282e37;border-color:#424956}
+.startup .line>button:first-child{background:var(--lime);color:#192115;margin-right:10px}
+.startup .line .audio-btn,.audio-btn{color:#a0deff;border-color:#405a70}
+.start-label{color:var(--quiet);font-size:13px}
+.modes,.diagnosis,.trial summary,.legend{display:flex;align-items:center;gap:8px}
+.modes{background:#0f1216;padding:3px;border-radius:22px;gap:2px}
+.modes button{height:31px;border-radius:18px;font-size:13px}
+.modes button[aria-pressed=true]{background:#364e2d;box-shadow:inset 0 0 0 1px #66954b}
+.diagnosis{margin-top:8px;line-height:1.45;color:#ebf0f6}
+.diagnosis svg,.trial svg{width:17px;height:17px;color:var(--lime);flex:none}
+.diagnosis b{color:var(--lime)}
+.trial{position:relative;color:var(--quiet);font-size:13px}
+.rehearse .trial[open]{z-index:3}
+.rehearse .trial[open]>div{bottom:calc(100% + 125px)}
+@media(max-height:600px){.rehearse .trial[open]>div{bottom:calc(100% + 82px)}}
+@media(max-width:1000px){.rehearse small{font-size:11px;max-width:49vw}}
+.trial summary{cursor:pointer;list-style:none}
+.trial summary:after{content:'⌃'}
+.trial[open] summary:after{content:'⌄'}
+.trial>div{padding:13px 0}
+.rehearse .trial>div{position:absolute;z-index:4;bottom:calc(100% + 10px);padding:16px;background:var(--panel);border:1px solid #444a55;border-radius:12px;box-shadow:0 8px 28px #0007;width:max-content;max-width:90vw}
+.missing-audio .audio-btn{height:28px;font-size:12px}
+@media(max-width:1000px){.missing-audio small{max-width:32vw}.missing-audio .audio-btn{height:25px}.missing-audio svg{display:none}}
+@media(max-width:560px){.missing-audio{display:none}}
+.rehearse small{max-width:42vw;overflow:hidden;text-overflow:ellipsis}
+.simulations,.alignment .line{flex-wrap:wrap}
+.monitor .trial{margin:16px 0}
+.diy label+p{margin:0 0 9px;line-height:1.5;font-size:12px}
+.diy label+label{margin-top:6px}
+aside[aria-label="对齐 / 翻唱"]{width:650px}
+.alignment strong,.alignment p,aside p{overflow-wrap:anywhere}
+.wave{position:relative;background:#101418;border-radius:8px;height:100px;overflow:hidden}
+.wave canvas,.wave input{position:absolute;inset:0;width:100%;height:100%;margin:0}
+.wave input[type=range]{width:100%;opacity:0;cursor:crosshair}
+.wave i{position:absolute;top:0;bottom:0;width:3px;background:#ffbe77}
+.wave .mark{background:var(--lime);height:70%}
+.wave .needle{background:white;width:2px;box-shadow:0 0 5px black}
+.legend{justify-content:space-between;font-size:12px;color:#ffbe77;margin:8px 0 12px;flex-wrap:wrap}
+.legend b{color:white}.legend em{color:var(--lime);font:inherit}
+.alignment audio{width:100%;height:36px;margin-bottom:8px}
+.alignment input[type=number]{max-width:78px;border:1px solid #465061;background:var(--control);padding:6px;border-radius:6px}
+.alignment select{max-width:80%}
+.alignment .line button{padding:0 9px;font-size:13px}
+.alignment .nudges button{flex:1;padding:0 5px}
+.alignment .accent{background:var(--lime);color:#162414}
+.alignment [role=alert]{color:#ffbe77}
+.point{margin-top:8px}
+@media(max-width:1320px){
+  .startup small{display:none}.brand{margin-right:0}.status{margin:0;width:130px}
+}
+@media(max-width:1000px){
+  .startup,.guide{padding:6px 12px}.start-label{display:none}
+  .diagnosis{font-size:12px;margin-top:4px}.guide strong,.guide p{font-size:12px}
+  .startup .line>button:first-child{margin:0}.modes button{font-size:12px;height:26px}
+  .startup .line>button{height:29px}.status{width:101px}
+  .guide p{margin-top:1px}.guide button{height:26px}
+  .dock .transport{left:53%}
+}
+@media(max-height:600px) and (orientation:landscape){
+  .startup,.guide{padding-top:3px;padding-bottom:3px}
+  .running:not(.expanded) .startup>.line{display:none}
+  .diagnosis{margin:1px 0}
+  .trial summary{font-size:12px}
+}
+@media(max-width:760px){
+  .startup .line{flex-wrap:wrap;gap:4px}.modes{order:3;width:100%;justify-content:space-around}
+  .modes button{padding:0 3px;font-size:11px}.startup .line>.space{flex:1}
+  .rehearse{overflow:visible}.diagnosis{flex-wrap:wrap;gap:2px}.diagnosis span{flex:1;min-width:70%}
+  .startup,.guide{padding:6px}.guide strong{font-size:13px}
+  .rehearse small{display:none}.dock .transport{left:auto}
+  aside{padding:0 14px 28px}.alignment .line button{white-space:normal}
+}
+
+.align-drawer .tabs{padding:4px;background:#101418;border-radius:10px;margin-bottom:14px}
+.tabs button,.cover-tools button{flex:1}
+.cover-tools .line{flex-wrap:wrap}
+.cover-tools label input{flex:1;margin:0}
+.save-song{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.save-song p{margin:6px 0}
+.tempo-match{margin-top:8px}
+.feedback{font-size:13px;padding:5px 2.4vw;color:#ffcf92;background:#392c1d}
+.diagnosis span{min-width:0;overflow-wrap:anywhere}
+header button.diy-btn[title]{width:auto;padding:0 10px}
+.alignment .line strong{flex:1;min-width:120px}
+.alignment .line.point{justify-content:space-between}
+.alignment .line.nudges button{min-width:50px}
+@media(max-width:1000px){.startup .line{gap:4px}.startup .line button{padding:0 6px}.startup .modes button{padding:0 5px}}
+@media(max-height:600px){.align-drawer .tabs{margin-bottom:6px}.alignment p{margin:6px 0}.wave{height:58px}}
+
+@media(max-height:600px) and (min-width:660px){
+  .cover-tools h3{font-size:14px;margin:6px 0;padding-top:6px}
+  .cover-tools button,.align-drawer .tabs button{height:31px}
+  .cover-tools label{min-height:34px}
+  .cover-tools p{margin:5px 0;font-size:12px;line-height:1.5}
+  .cover-tools>button{float:right;margin-left:12px}
+  .cover-tools h3{clear:both}
 }

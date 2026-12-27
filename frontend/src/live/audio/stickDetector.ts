@@ -10,6 +10,7 @@ export class StickDetector{
   private pending?:{time:number,db:number}
   private last=-Infinity
   count=0
+  get detecting(){return !!this.pending||this.count>0}
   bpm=0
   reset(){this.hits=[];this.count=this.bpm=0;this.pending=undefined;this.last=-Infinity}
   push(f:Observation,s=defaults){

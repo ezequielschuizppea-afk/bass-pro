@@ -1,8 +1,9 @@
 import type {Score} from '../../types/score'
 import type {Settings} from '../settings'
 import {LiveTransport} from './liveTransport'
-import {frameAt} from './scoreFingerprint'
+import {frameAt,shiftChroma} from './scoreFingerprint'
 import {prepare} from './prepare'
+import {reference,type Analysis} from './recording'
 import {LiveListener,type Observation} from './liveListener'
 import {MusicAutoStart} from './musicAutoStart'
 import {StickDetector} from './stickDetector'
@@ -23,12 +24,15 @@ export class Session {
   mic=false
   opening=false
   message=''
+  analysis?:Analysis
+  analysisStatus=''
   simulation?:Simulation
   pending?:number
   private simStart=0
   private simOrigin=0
   private simIndex=0
   private lastSample=0
+  private lastAudible=-Infinity
   private timer?:number
   private disposed=false
   private micVersion=0
@@ -37,6 +41,8 @@ export class Session {
     this.mix=mixes.get(score)??score
     const {plan,frames}=prepare(score,settings.listenFocus)
     this.tr=new LiveTransport(score,now,plan)
+    this.tr.transpose=settings.transposeMode==='manual'?settings.transposeSemitones:0
+    this.tr.setInitialRate(settings.initialRate)
     this.tr.onError=m=>this.message=m
     this.follower=new ScoreFollower(frames,this.tr)
     this.listener=new LiveListener(()=>this.settings,f=>this.observe(f))
@@ -47,8 +53,14 @@ export class Session {
   apply(s:Settings){
     const old=this.settings
     this.settings=s
-    if(old.listenFocus!==s.listenFocus)
-      this.follower=new ScoreFollower(prepare(this.score,s.listenFocus).frames,this.tr)
+    this.tr.transpose=s.transposeMode==='manual'?s.transposeSemitones:0
+    if(old.initialRate!==s.initialRate){
+      this.tr.setInitialRate(s.initialRate)
+      this.rebuild()
+    }
+    if(old.listenFocus!==s.listenFocus||old.referenceSource!==s.referenceSource)this.rebuild()
+    if(old.matchProfile!==s.matchProfile||old.transposeMode!==s.transposeMode||
+      old.transposeSemitones!==s.transposeSemitones)this.follower.reset()
     if(old.deviceId!==s.deviceId&&(this.mic||this.opening))void this.listen()
     if(old.stickEnabled!==s.stickEnabled||old.stickCount!==s.stickCount){
       this.sticks.reset()
@@ -60,10 +72,19 @@ export class Session {
     if(s.followEnabled&&(this.mic||this.simulation)&&this.tr.playing)
       this.tr.setLiveRate(clamp(this.tr.rate,s.minRate,s.maxRate))
   }
+  rebuild(){this.follower=new ScoreFollower(reference(this),this.tr)}
   updateMix(mix:Score){
+    const before=this.mix.backingTrack,after=mix.backingTrack
     this.mix=mix
     mixes.set(this.score,mix)
+    this.score.backingTrack=after
     this.tr.configure(this.settings.sound,mix)
+    if(before?.audioUrl!==after?.audioUrl){
+      this.analysis=undefined
+      if(before?.audioUrl?.startsWith('blob:'))URL.revokeObjectURL(before.audioUrl)
+    }
+    if(before?.audioUrl!==after?.audioUrl||before?.syncPoints!==after?.syncPoints||
+      before?.framePadding!==after?.framePadding||before?.useSyncPoints!==after?.useSyncPoints)this.rebuild()
   }
   get current(){return frameAt(this.follower.frames,this.tr.position)}
   private observe(f:Observation){
@@ -72,13 +93,19 @@ export class Session {
     if(this.listener.analyzer.calibrating&&!this.simulation)return
     const s=this.settings
     if(this.tr.playing){
-      if(s.followEnabled&&f.db>f.noiseDb+5)this.follower.observe(f,s)
-      else if(f.db<f.noiseDb+5)this.follower.confidence*=.95
+      const audible=f.db>f.noiseDb+5
+      if(audible)this.lastAudible=f.time
+      // Keep intervening rests in the rhythm history so isolated kicks at
+      // slower tempos do not look like a disconnected microphone.
+      if(s.followEnabled&&(audible||s.matchProfile==='rhythm'&&f.time-this.lastAudible<.95))
+        this.follower.observe(f,s)
+      else if(!audible)this.follower.confidence*=.95
       return
     }
     if(this.pending!==undefined)return
     if(s.stickEnabled){
       const trigger=this.sticks.push(f,s)
+      if(this.sticks.detecting)this.music.reset()
       if(trigger){
         this.pending=trigger.startAt
         if(s.useStickTempo){
@@ -88,8 +115,9 @@ export class Session {
         return
       }
     }
-    if(s.musicEnabled){
-      if(s.matchIntro)this.follower.observe(f,s,true)
+    if(s.musicEnabled&&!(s.stickEnabled&&this.sticks.detecting)){
+      if(s.matchIntro&&f.db>=f.noiseDb+s.musicThresholdDb)this.follower.observe(f,s,true)
+      else if(s.matchIntro)this.follower.reset()
       if(this.music.push(f,s)){
         if(s.matchIntro)this.follower.matchIntro(s)
         this.play()
@@ -127,6 +155,7 @@ export class Session {
     this.simIndex=0
   }
   cancel(){
+    this.lastAudible=-Infinity
     this.simulation=undefined
     this.pending=undefined
     this.music.reset()
@@ -191,7 +220,7 @@ export class Session {
     const sec=this.simOrigin+elapsed*rate
     if(sec>=this.tr.plan.seconds){this.cancel();return}
     const {onset,lowOnset,highOnset,chroma}=frameAt(this.follower.frames,sec)
-    this.listener.inject({time,onset,lowOnset,highOnset,midOnset:highOnset,chroma,
+    this.listener.inject({time,onset,lowOnset,highOnset,midOnset:highOnset,chroma:shiftChroma(chroma,this.tr.transpose),
       db:Math.hypot(...chroma)||onset>.1?-19:-70,noiseDb:-65,crest:2.2})
   }
   dispose(){

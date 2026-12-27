@@ -18,11 +18,15 @@ android {
         studio {
             dimension "edition"
             applicationId "com.basspro.app"
+            versionCode 6
+            versionName "1.0.5"
             resValue "string", "app_name", "Bass Pro"
         }
         live {
             dimension "edition"
             applicationId "com.basspro.live"
+            versionCode 8
+            versionName "1.2.0"
             resValue "string", "app_name", "Bass Pro Live"
         }
     }
