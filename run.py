@@ -17,10 +17,11 @@ HOST = '127.0.0.1'
 PORT = 5180
 
 
-def running(url):
+def running(url, edition='studio'):
     try:
         with urlopen(url + '/api/health', timeout=1) as response:
-            return json.load(response).get('service') == 'Bass Pro'
+            info = json.load(response)
+            return info.get('service') == 'Bass Pro' and info.get('edition', 'studio') == edition
     except (URLError, TimeoutError, ValueError, OSError, AttributeError):
         return False
 
@@ -45,12 +46,12 @@ def _lan_ip():
         return None
 
 
-def _open_window(url, icon_path=None):
+def _open_window(url, icon_path=None, title='Bass Pro — 多轨制谱与贝斯编辑器'):
     import webview
     webview.settings['ALLOW_DOWNLOADS'] = True
     webview.settings['OPEN_DEVTOOLS_IN_DEBUG'] = False
     win = webview.create_window(
-        'Bass Pro — 多轨制谱与贝斯编辑器',
+        title,
         url,
         width=1440,
         height=900,
@@ -79,11 +80,11 @@ def _notify_lan(lan_url):
         threading.Thread(target=show, daemon=True).start()
 
 
-def main():
+def main(port_default=PORT, live_title=None):
     multiprocessing.freeze_support()
     frozen = bool(getattr(sys, 'frozen', False))
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--open', action='store_true', default=frozen,
+    parser.add_argument('--open', action='store_true', default=frozen or bool(live_title),
                         help='Open the editor automatically')
     parser.add_argument('--no-open', action='store_true',
                         help='Do not open a window or browser')
@@ -91,16 +92,18 @@ def main():
                         help='Open in the default system browser instead of a native window')
     parser.add_argument('--lan', action='store_true',
                         help='Listen on all interfaces so phones on the same Wi-Fi can connect')
-    parser.add_argument('--port', type=int, default=PORT, help='Port to bind (default 5180)')
+    parser.add_argument('--port', type=int, default=port_default, help='Port to bind (default %(default)s)')
     args = parser.parse_args()
     should_open = args.open and not args.no_open
-    use_window = frozen and should_open and not args.browser
+    use_window = (frozen or live_title) and should_open and not args.browser
+    window_args = {'title': live_title} if live_title else {}
 
-    if not (DIST / 'index.html').is_file():
-        parser.error('Frontend build not found (frontend/dist/index.html).')
+    entry = 'live.html' if live_title else 'index.html'
+    if not (DIST / entry).is_file():
+        parser.error(f'Frontend build not found (frontend/dist/{entry}).')
 
     preferred_url = f'http://127.0.0.1:{args.port}'
-    if running(preferred_url):
+    if running(preferred_url, 'live' if live_title else 'studio'):
         if sys.stdout is not None:
             print(f'Bass Pro is already running at {preferred_url}', flush=True)
         if args.lan:
@@ -109,7 +112,7 @@ def main():
                 _notify_lan(f'http://{ip}:{args.port}')
         if use_window:
             try:
-                _open_window(preferred_url)
+                _open_window(preferred_url, **window_args)
                 return
             except Exception:
                 webbrowser.open(preferred_url)
@@ -132,7 +135,7 @@ def main():
         t = threading.Thread(target=server.serve_forever, daemon=True)
         t.start()
         try:
-            _open_window(url)
+            _open_window(url, **window_args)
         except Exception:
             # Graceful fallback if WebView2 runtime is missing on a target PC
             webbrowser.open(url)

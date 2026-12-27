@@ -118,7 +118,7 @@ function pulse(meter:Meter){
   return 4/meter.den * (meter.den===8 && meter.num>=6 && meter.num%3===0 ? 3 : 1)
 }
 
-function timeAt(marks:TempoSegment[],q:number,speed:number){
+export function timeAt(marks:TempoSegment[],q:number,speed:number){
   let minutes=0,bpm=marks[0].bpm
   for(let i=0;i<marks.length;i++){
     const mark=marks[i], next=marks[i+1]

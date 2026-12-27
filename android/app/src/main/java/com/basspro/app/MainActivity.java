@@ -1,5 +1,8 @@
 package com.basspro.app;
 
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.webkit.PermissionRequest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.DownloadManager;
@@ -58,6 +61,13 @@ public class MainActivity extends Activity {
     private static final String OFFLINE_HOST = "basspro.local";
     private static final String OFFLINE_URL = "https://" + OFFLINE_HOST + "/";
     private static final int FILE_CHOOSER_CODE = 1001;
+
+    private static final int REQ_MIC = 1002;
+    private PermissionRequest pendingMic;
+
+    private boolean isLive() {
+        return getPackageName().endsWith(".live");
+    }
 
     private WebView webView;
     private TextView switchBtn;
@@ -247,7 +257,7 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> {
                         switchBtn.setText("切换服务");
                         switchBtn.setVisibility(View.VISIBLE);
-                        webView.loadUrl(base);
+                        webView.loadUrl(isLive() ? base + "/live" : base);
                     });
                 } else {
                     throw new Exception("HTTP " + code);
@@ -313,7 +323,7 @@ public class MainActivity extends Activity {
             }
             String path = uri.getPath();
             if (path == null || path.isEmpty() || "/".equals(path)) {
-                path = "/index.html";
+                path = isLive() ? "/live.html" : "/index.html";
             }
             if ("/api/health".equals(path)) {
                 return jsonResponse(200, "OK",
@@ -334,7 +344,7 @@ public class MainActivity extends Activity {
             String rel = path.startsWith("/") ? path.substring(1) : path;
             WebResourceResponse file = assetResponse("web/" + rel, offlineMime(rel));
             if (file != null) return file;
-            return assetResponse("web/index.html", "text/html");
+            return assetResponse(isLive() ? "web/live.html" : "web/index.html", "text/html");
         }
 
         @Override
@@ -377,7 +387,51 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean trustedMic(PermissionRequest request) {
+        if (!isLive() || webView.getUrl() == null) return false;
+        Uri origin = request.getOrigin();
+        String base = prefs.getBoolean(KEY_OFFLINE, false) ? OFFLINE_URL : prefs.getString(KEY_SERVER, "");
+        Uri expected = Uri.parse(base);
+        Uri page = Uri.parse(webView.getUrl());
+        return ("https".equals(origin.getScheme()) || "http".equals(origin.getScheme()))
+                && origin.getScheme().equals(expected.getScheme())
+                && origin.getScheme().equals(page.getScheme())
+                && origin.getAuthority().equals(expected.getAuthority())
+                && origin.getAuthority().equals(page.getAuthority());
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != REQ_MIC || pendingMic == null) return;
+        PermissionRequest request = pendingMic;
+        pendingMic = null;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED && trustedMic(request)) {
+            request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        } else request.deny();
+    }
+
     private class BassChromeClient extends WebChromeClient {
+        @Override
+        public void onPermissionRequest(final PermissionRequest request) {
+            runOnUiThread(() -> {
+                if (!trustedMic(request) || pendingMic != null ||
+                        !java.util.Arrays.asList(request.getResources()).contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
+                    request.deny();
+                } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                } else {
+                    pendingMic = request;
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+                }
+            });
+        }
+
+        @Override
+        public void onPermissionRequestCanceled(PermissionRequest request) {
+            if (request == pendingMic) pendingMic = null;
+        }
+
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                          FileChooserParams params) {
@@ -387,6 +441,7 @@ public class MainActivity extends Activity {
                 Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.setType("*/*");
+                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
                 String[] accepts = params.getAcceptTypes();
                 if (accepts != null && accepts.length == 1 && accepts[0].startsWith("audio/")) {
                     intent.setType("audio/*");
@@ -409,7 +464,8 @@ public class MainActivity extends Activity {
                 if (data.getData() != null) {
                     results = new Uri[]{data.getData()};
                 } else if (data.getClipData() != null && data.getClipData().getItemCount() > 0) {
-                    results = new Uri[]{data.getClipData().getItemAt(0).getUri()};
+                    results = new Uri[data.getClipData().getItemCount()];
+                    for (int i = 0; i < results.length; i++) results[i] = data.getClipData().getItemAt(i).getUri();
                 }
             }
             fileCallback.onReceiveValue(results);
@@ -429,6 +485,17 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        @JavascriptInterface
+        public boolean isLiveEdition() { return isLive(); }
+
+        @JavascriptInterface
+        public void setKeepScreenOn(boolean on) {
+            runOnUiThread(() -> {
+                if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
+
         @JavascriptInterface
         public String getSavedUrl() {
             return prefs.getString(KEY_SERVER, "");

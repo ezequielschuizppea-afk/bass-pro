@@ -24,7 +24,7 @@ const ceiling=curve(input=>{
 })
 
 // The oscillators and filtered transients are driven exclusively by score events.
-class Synth {
+export class Synth {
   private noise:AudioBuffer
   private waves=new Map<string,PeriodicWave>()
   private shapers=new Map<number,WaveShaperNode[]>()

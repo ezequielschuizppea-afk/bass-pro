@@ -10,7 +10,10 @@ import { SystemGraphic } from './engraving/SystemGraphic'
 import { createLayoutCache, indexSystems, visibleSystems } from './engraving/window'
 import { ScoreCursor, type Viewport } from './engraving/ScoreCursor'
 
+import type {FollowOptions} from '../live/settings'
+
 interface Props {
+  followOptions?: FollowOptions
   score: Score
   trackIndex: number
   view: ViewMode
@@ -146,14 +149,16 @@ const SystemRow = memo(function SystemRow({ row, index, scale, top, name, intera
 })
 
 export default function ScoreCanvas({
-  score, trackIndex, view, selection, onSelect, onEnterPitch, playhead, compact = false, zoom = 1,
+  score, trackIndex, view, selection, onSelect, onEnterPitch, playhead, compact = false, zoom = 1, followOptions,
 }: Props) {
   const { container, viewport } = useViewport(compact)
   // Give short studies a comfortable two-system reading size on wide
   // displays, while preserving normal notation density for longer scores.
   const baseScale = compact ? .9 : score.measures.length <= 4
     ? Math.max(1, Math.min(1.5, viewport.available / 940)) : 1
-  const scale = Math.max(.5, Math.min(2.5, zoom)) * baseScale
+  // A shallow landscape stage keeps two TAB systems in reading range.
+  const stageScale = followOptions && viewport.height < 330 && viewport.width > viewport.height ? .84 : 1
+  const scale = Math.max(.5, Math.min(2.5, zoom)) * baseScale * stageScale
   const width = viewport.available && Math.max(240, Math.floor(viewport.available / scale))
   const track = score.tracks[trackIndex]
   const cachedLayout = useMemo(createLayoutCache, [])
@@ -176,7 +181,16 @@ export default function ScoreCanvas({
     const timer = window.setTimeout(() => { idle = window.requestIdleCallback(prepare) }, 150)
     return () => { clearTimeout(timer); window.cancelIdleCallback(idle) }
   }, [cachedLayout, compact, score, track, view, width, playhead])
-  const geometry = useMemo(() => indexSystems(rows, scale), [rows, scale])
+  const geometry = useMemo(() => {
+    const index = indexSystems(rows, scale)
+    if (stageScale < 1) {
+      // Trim only the blank bottom margin. Keep the SVG viewBox and hit
+      // areas intact, including lyrics and technique marks.
+      index.offsets = index.offsets.map((y, i) => y - 12 * scale * i)
+      index.height = index.offsets[rows.length]
+    }
+    return index
+  }, [rows, scale, stageScale])
   const { start, end } = useWindow(geometry.offsets, viewport)
 
   // Event delegation keeps selection and editor callbacks out of row props.
@@ -206,6 +220,6 @@ export default function ScoreCanvas({
     {rows.slice(start, end).map((row, i) =>
       <SystemRow key={start + i} index={start + i} top={geometry.offsets[start + i]} row={row}
         scale={scale} name={track.name} interactive={!!onSelect}/>)}
-    {!compact && <ScoreCursor geometry={geometry} viewport={viewport} selection={selection} playhead={playhead}/>}
+    {!compact && <ScoreCursor followOptions={followOptions} geometry={geometry} viewport={viewport} selection={selection} playhead={playhead}/>}
   </div>
 }

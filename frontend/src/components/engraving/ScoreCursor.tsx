@@ -3,6 +3,10 @@ import type { PlayheadStore, Selection } from '../../types/score'
 import { accent } from './glyphs'
 import type { SystemIndex } from './window'
 
+import { LiveFollow } from './LiveFollow'
+import type { FollowOptions } from '../../live/settings'
+export type { FollowOptions } from '../../live/settings'
+
 export interface Viewport {
   scroller: HTMLElement | null
   available: number
@@ -53,7 +57,8 @@ function useFollow(viewport: Viewport, playing: boolean, first: boolean, y: numb
 
 // Only this small overlay subscribes to the audio clock. Its coordinates
 // come from the same prefix sums and beat metrics as the virtualized rows.
-export const ScoreCursor = memo(function ScoreCursor({ geometry, viewport, selection, playhead = silent }: {
+export const ScoreCursor = memo(function ScoreCursor({ geometry, viewport, selection, playhead = silent, followOptions }: {
+  followOptions?: FollowOptions
   geometry: SystemIndex; viewport: Viewport; selection?: Selection; playhead?: PlayheadStore
 }) {
   const head = useSyncExternalStore(playhead.subscribe, playhead.getSnapshot, playhead.getSnapshot)
@@ -67,7 +72,7 @@ export const ScoreCursor = memo(function ScoreCursor({ geometry, viewport, selec
   const height = row ? row.bottom - row.top : 0
   const top = row && location ? offsets[location.system] + row.top * scale : 0
   const wide = row && row.width * scale + viewport.left > viewport.width
-  useFollow(viewport, !!head, !head && focus?.measure === 0 && focus.beat === 0, top, height * scale,
+  useFollow(followOptions ? { ...viewport, scroller:null } : viewport, !!head, !head && focus?.measure === 0 && focus.beat === 0, top, height * scale,
     wide ? x * scale : undefined)
 
   const ref = useRef<SVGSVGElement>(null)
@@ -84,7 +89,8 @@ export const ScoreCursor = memo(function ScoreCursor({ geometry, viewport, selec
   const selected = cell?.tones.find(t => t.note.string === selection?.string)
   const string = Math.max(1, Math.min(row.staff.labels.length, selection?.string ?? 1))
   const lane = row.staff.clef === 'percussion' || row.staff.pitchLanes ? selected?.tabY ?? 0 : (string - 1) * 15
-  return <svg ref={ref} className="score-cursor" data-position="cursor" data-measure={focus.measure}
+  return <>{followOptions && <LiveFollow geometry={geometry} viewport={viewport} focus={focus} head={head}
+    options={followOptions} x={x}/>}<svg ref={ref} className="score-cursor" data-position="cursor" data-measure={focus.measure}
     data-cursor-beat={focus.beat} aria-hidden fill={accent} stroke={accent}
     style={{ position: 'absolute', left: 0, top: 0, pointerEvents: 'none', overflow: 'visible',
       width: width * scale, height: height * scale, transform: from, willChange: head ? 'transform' : undefined }}
@@ -102,5 +108,5 @@ export const ScoreCursor = memo(function ScoreCursor({ geometry, viewport, selec
       {cell && selected && row.layers.jp && cell.tones.length > 1 &&
         <rect x={-8} y={row.jpY + selected.jpY - 8} width={16} height={16} rx={4} fillOpacity={.12}/>}
     </>}
-  </svg>
+  </svg></>
 })

@@ -288,7 +288,7 @@ def handle_error(exc):
 
 @app.get('/api/health')
 def health():
-    return jsonify(status='ok', service='Bass Pro')
+    return jsonify(status='ok', service='Bass Pro', edition=os.environ.get('BASSPRO_DEFAULT_EDITION', 'studio'))
 
 
 @app.get('/api/presets')
@@ -552,9 +552,17 @@ def pdf_preview(session_id, page_index):
     return response
 
 
+@app.get('/live')
+@app.get('/live/')
+def live():
+    return send_from_directory(DIST, 'live.html')
+
+
 @app.get('/')
 @app.get('/<path:path>')
 def spa(path=''):
+    if not path and os.environ.get('BASSPRO_DEFAULT_EDITION') == 'live':
+        return live()
     target = safe_join(str(DIST), path)
     if path == 'api' or path.startswith('api/') or target is None:
         return jsonify(error='Not found'), 404

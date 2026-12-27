@@ -42,6 +42,10 @@ This software is an **unofficial, independent open-source tool**. It is **not** 
 | --- | --- | --- |
 | react | 18.3.1 | MIT |
 | react-dom | 18.3.1 | MIT |
+| [@coderline/alphatab](https://github.com/CoderLine/alphaTab/tree/v1.9.0) | 1.9.0 | MPL-2.0 |
+| @tonejs/midi | 2.0.28 | MIT |
+| midi-file | 1.2.4 | MIT |
+| array-flatten | 3.0.0 | MIT |
 | lucide-react | 0.460.0 | ISC |
 | vite (build tool) | 6.4.6 | MIT |
 | typescript (build tool) | 5.9.3 | Apache-2.0 |

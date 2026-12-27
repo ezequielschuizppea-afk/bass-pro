@@ -7,11 +7,24 @@ android {
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.basspro.app"
         minSdk 24
         targetSdk 34
-        versionCode 6
-        versionName "1.0.5"
+        versionCode 7
+        versionName "1.1.0"
+    }
+
+    flavorDimensions "edition"
+    productFlavors {
+        studio {
+            dimension "edition"
+            applicationId "com.basspro.app"
+            resValue "string", "app_name", "Bass Pro"
+        }
+        live {
+            dimension "edition"
+            applicationId "com.basspro.live"
+            resValue "string", "app_name", "Bass Pro Live"
+        }
     }
 
     buildTypes {
@@ -29,6 +42,20 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+// Bundle both Vite entries alongside the local API fixtures, without
+// overwriting the checked-in offline assets or shipping stale hashed chunks.
+def webDist = file('../../frontend/dist')
+if (new File(webDist, 'live.html').isFile()) {
+    def generated = layout.buildDirectory.dir('generated/bassAssets')
+    def syncWeb = tasks.register('syncBassAssets', Sync) {
+        from('src/main/assets') { exclude 'web/assets/**', 'web/*.html' }
+        from(webDist) { into 'web' }
+        into generated
+    }
+    android.sourceSets.main.assets.srcDirs = [generated.get().asFile]
+    tasks.named('preBuild').configure { dependsOn syncWeb }
 }
 
 dependencies {
